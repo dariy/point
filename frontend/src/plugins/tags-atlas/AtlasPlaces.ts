@@ -285,6 +285,70 @@ export function ringLayout(
   return out;
 }
 
+/** Two boxes overlap when each is grown by `gapX` px to the sides and `gapY` px up and down. */
+function boxesClash(a: Box, b: Box, gapX: number, gapY: number): boolean {
+  return (
+    a.left < b.left + b.width + gapX &&
+    b.left < a.left + a.width + gapX &&
+    a.top < b.top + b.height + gapY &&
+    b.top < a.top + a.height + gapY
+  );
+}
+
+/** The angle nudges, in degrees, that spreadChips tries at each radius: straight out first, then alternate sides. */
+const SPREAD_NUDGES = [0, 12, -12, 24, -24, 36, -36, 48, -48];
+
+/**
+ * Move the ring positions (`placed`, from ringLayout) so that the measured
+ * chips (`sizes`, in the same order) do not touch. A chip must not sit on the
+ * row of the centre chip (`center` size, at the origin): a chip beside the
+ * title reads as one line of text with it. A chip also keeps `gapX` / `gapY`
+ * px from each chip placed before it. Each chip keeps its ring angle if it
+ * can. If not, it turns by up to 48°, then goes out by `step` px, up to
+ * `maxSteps` times. A chip with no free position keeps its ring position.
+ */
+export function spreadChips(
+  placed: Offset[],
+  sizes: Array<[number, number] | undefined>,
+  center: [number, number],
+  { gapX = 18, gapY = 8, step = 10, maxSteps = 24 }: { gapX?: number; gapY?: number; step?: number; maxSteps?: number } = {},
+): Offset[] {
+  const taken: Box[] = [];
+  const centerHalf = center[1] / 2;
+  return placed.map((pos, i) => {
+    const size = sizes[i];
+    if (!size) return pos;
+    const base = Math.atan2(pos.dy, pos.dx);
+    const r0 = Math.hypot(pos.dx, pos.dy);
+    const rowClear = centerHalf + size[1] / 2 + gapY;
+    const free = (dx: number, dy: number): Box | null => {
+      if (Math.abs(dy) < rowClear) return null;
+      const box = chipBox(dx, dy, size);
+      return taken.some((t) => boxesClash(box, t, gapX, gapY)) ? null : box;
+    };
+    const here = free(pos.dx, pos.dy);
+    if (here) {
+      taken.push(here);
+      return pos;
+    }
+    for (let s = 0; s <= maxSteps; s++) {
+      const r = r0 + s * step;
+      for (const nudge of SPREAD_NUDGES) {
+        const ang = base + (nudge * Math.PI) / 180;
+        const dx = Math.cos(ang) * r;
+        const dy = Math.sin(ang) * r;
+        const box = free(dx, dy);
+        if (box) {
+          taken.push(box);
+          return { dx, dy };
+        }
+      }
+    }
+    taken.push(chipBox(pos.dx, pos.dy, size));
+    return pos;
+  });
+}
+
 /** A chip's box: `size` centred on (`x`, `y`), the way atlas.css centres `.atlas-node`. */
 export function chipBox(x: number, y: number, [w, h]: [number, number]): Box {
   return { left: x - w / 2, top: y - h / 2, width: w, height: h };
@@ -1780,6 +1844,26 @@ export class AtlasPlaces {
     };
     sats.forEach((s) => measure(s.key, s.marker));
     measure(centerKey, centerMarker);
+
+    // The rings do not know the chip widths. Move the chips off the centre's
+    // row and apart, then move the markers and the links to match.
+    const centerSize = chipSize.get(centerKey);
+    if (centerSize) {
+      const spread = spreadChips(
+        sats.map((s) => nodePos.get(s.key) ?? { dx: 0, dy: 0 }),
+        sats.map((s) => chipSize.get(s.key)),
+        centerSize,
+      );
+      sats.forEach((s, i) => {
+        nodePos.set(s.key, spread[i]);
+        s.marker.setLatLng(llOf(spread[i]));
+      });
+      for (const e of edges) {
+        const a = nodePos.get(e.a);
+        const b = nodePos.get(e.b);
+        if (a && b) e.line.setLatLngs([llOf(a), llOf(b)]);
+      }
+    }
 
     // A window's cloud: a chip that the window edge cuts is not drawn, nor
     // are its links.
