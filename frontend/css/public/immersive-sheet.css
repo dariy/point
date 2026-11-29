@@ -213,6 +213,14 @@ body.ui-hidden .immersive-sheet-hint {
     width: min(50%, 18rem);
 }
 
+/* remark42 gives the body of its iframe a 6px padding, so its form is 6px in
+   from the column edges. The wrapper (comments/index.ts, id="remark42") goes
+   6px out on each side: the form edges are the column edges, and the padding
+   stays for the focus rings. The sheet padding is wider than 6px. */
+.immersive-sheet-comments > #remark42 {
+    margin-inline: -6px;
+}
+
 /* On a phone the map goes after the text (order), not at the top of the sheet:
    at the top, the map (above the viewer) covers the close and share buttons. */
 @media (max-width: 480px) {
@@ -554,8 +562,10 @@ body.ui-hidden .immersive-sheet-side .immersive-sheet-hint {
 }
 
 /* One column: the text first, then the map, the camera data and the comments.
-   The map is a square at most 18rem wide (the widget size), at the top of the
-   column's content after the text, so the window has a stable place. */
+   The map is a square as wide as the column (its edges are the edges of the
+   text), after the text, so the window has a stable place. The column is
+   --immersive-sheet-side-w less the padding: 16rem to 24rem. A wider square
+   shows more chips of the one ring (AtlasPlaces.ts::boxInside). */
 .immersive-sheet-side .immersive-sheet-body {
     display: flex;
     flex-direction: column;
@@ -569,9 +579,9 @@ body.ui-hidden .immersive-sheet-side .immersive-sheet-hint {
     order: 1;
     float: none;
     width: 100%;
-    max-width: 18rem;
+    max-width: none;
     max-height: none;
-    margin: var(--spacing-lg) auto 0;
+    margin: var(--spacing-lg) 0 0;
 }
 
 .immersive-sheet-side .immersive-sheet-exif,
