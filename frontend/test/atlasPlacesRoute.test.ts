@@ -1,7 +1,7 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert';
 
-import { AtlasPlaces, boxInside, chipBox, ringLayout } from '../src/plugins/tags-atlas/AtlasPlaces.ts';
+import { AtlasPlaces, boxInside, chipBox, ringLayout, spreadChips } from '../src/plugins/tags-atlas/AtlasPlaces.ts';
 import { setRoute } from '../src/store.ts';
 
 /**
@@ -166,6 +166,42 @@ describe('ringLayout', () => {
 
   test('maxRings: 1 with fewer chips than the ring holds places them all', () => {
     assert.equal(ringLayout(3, { maxRings: 1 }).length, 3);
+  });
+});
+
+describe('spreadChips', () => {
+  // The screenshot case: a wide centre title, six chips on two rings, two of
+  // them (0° and 180°) on the row of the title.
+  const center: [number, number] = [120, 25];
+  const sizes: Array<[number, number]> = [[52, 25], [62, 25], [56, 25], [150, 36], [60, 25], [70, 25]];
+  const spread = spreadChips(ringLayout(6), sizes, center);
+
+  test('no chip sits on the row of the centre chip', () => {
+    spread.forEach((o, i) => {
+      assert.ok(Math.abs(o.dy) >= (center[1] + sizes[i][1]) / 2, `chip ${i} at dy ${o.dy}`);
+    });
+  });
+
+  test('no two chips overlap', () => {
+    const boxes = spread.map((o, i) => chipBox(o.dx, o.dy, sizes[i]));
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        const clash = a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+        assert.ok(!clash, `chips ${i} and ${j} overlap`);
+      }
+    }
+  });
+
+  test('a chip that is already clear keeps its ring position', () => {
+    const top = { dx: 0, dy: -66 };
+    assert.deepEqual(spreadChips([top], [[60, 25]], center), [top]);
+  });
+
+  test('a chip with no size keeps its ring position', () => {
+    const right = { dx: 66, dy: 0 };
+    assert.deepEqual(spreadChips([right], [undefined], center), [right]);
   });
 });
 
