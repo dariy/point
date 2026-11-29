@@ -21,6 +21,10 @@
  * mid-way. Swipe up opens, swipe down collapses (or, when already closed,
  * dismisses the viewer).
  *
+ * The open sheet stops under the chrome cluster, and its content scrolls. In
+ * the scroller, a drag down with the scroll at the top drags the sheet; all
+ * other drags scroll the content (_wireSheetScroll).
+ *
  * Prev/next keeps the sheet state. An open sheet stays open on the next post,
  * with no slide, at the top of its scroll, and the window frames the next
  * post's geo-tag. The state is in each post's history entry (`sheetKept`,
@@ -89,6 +93,18 @@ export class ImmersiveSheetViewer extends MediaViewer {
   _swipeAxis: 'v' | 'h' | null = null;
   /** The current touch started in the map slot: the swipe leaves the sheet alone. */
   _swipeInMap = false;
+  /**
+   * The owner of the current touch in the open sheet's scroller, set on the
+   * first move (_wireSheetScroll). 'sheet': a drag down with the scroll at the
+   * top, so the sheet follows the finger and the scroller does not scroll.
+   * 'scroll': all other drags, so the scroller scrolls and the sheet stays.
+   * null: no decision yet, or the touch is not in the scroller.
+   */
+  _touchOwner: 'sheet' | 'scroll' | null = null;
+  /** The current touch started in the open sheet's scroller (bottom layout). */
+  _touchInScroll = false;
+  _touchStartX = 0;
+  _touchStartY = 0;
   /** The ocean shows through this viewer's slot. */
   _mapShown = false;
   /** Stop the frame loop that keeps the window on the slot during a sheet slide. */
@@ -254,6 +270,7 @@ export class ImmersiveSheetViewer extends MediaViewer {
       });
     }
     this._wireSheetControls();
+    this._wireSheetScroll();
     this._wireSheetMap();
     // The history entry is read once per viewer (a re-render keeps the state).
     let ret: ReturnType<typeof sheetReturnOf> = null;
@@ -476,6 +493,48 @@ export class ImmersiveSheetViewer extends MediaViewer {
     });
   }
 
+  /**
+   * One touch in the open sheet's scroller has one owner: the scroll or the
+   * sheet. The first move decides (a touchmove is cancelable only before the
+   * browser starts to scroll). A drag down with the scroll at the top drags
+   * the sheet, and the native scroll is stopped. All other drags scroll the
+   * content, and the sheet does not move or shut (_onSwipeMove,
+   * _onSwipeCommit). Thus a drag down that scrolls back to the top does not
+   * also shut the sheet; a new drag down from the top shuts it. The listeners
+   * capture on the wrapper, so the owner is set before GestureController
+   * (a bubble listener on the same wrapper) reports the move.
+   */
+  _wireSheetScroll() {
+    const scroller = this.$('.immersive-sheet-scroll');
+    if (!scroller || !this._wrapper) return;
+    this.on(this._wrapper, 'touchstart', e => {
+      const te = e as TouchEvent;
+      this._touchOwner = null;
+      this._touchInScroll = te.touches.length === 1 && this._sheetOpen && !this._side && !!(te.target as Element).closest?.('.immersive-sheet-scroll');
+      if (!this._touchInScroll) return;
+      this._touchStartX = te.touches[0].clientX;
+      this._touchStartY = te.touches[0].clientY;
+    }, { capture: true, passive: true });
+    this.on(this._wrapper, 'touchmove', e => {
+      const te = e as TouchEvent;
+      if (!this._touchInScroll) return;
+      if (te.touches.length !== 1) {
+        // A second finger: a pinch is not a sheet drag.
+        this._touchOwner = 'scroll';
+        return;
+      }
+      if (this._touchOwner === null) {
+        const dx = te.touches[0].clientX - this._touchStartX;
+        const dy = te.touches[0].clientY - this._touchStartY;
+        if (dx === 0 && dy === 0) return;
+        // iOS gives a negative scrollTop in the bounce at the top.
+        const atTop = scroller.scrollTop <= 0;
+        this._touchOwner = atTop && dy > 0 && dy >= Math.abs(dx) ? 'sheet' : 'scroll';
+      }
+      if (this._touchOwner === 'sheet' && te.cancelable) te.preventDefault();
+    }, { capture: true, passive: false });
+  }
+
   // ── The map slot (the atlas ocean's window) ──────────────────────────────────
 
   /** The post's own geo-tag, when the atlas is on. No tag: no slot, no Leaflet. */
@@ -665,6 +724,8 @@ export class ImmersiveSheetViewer extends MediaViewer {
   _onSwipeMove(dx: number, dy: number) {
     // A drag in the map slot pans the map; the sheet does not move.
     if (this._swipeInMap) return;
+    // The scroller owns this touch: it scrolls, the sheet stays.
+    if (this._touchOwner === 'scroll') return;
     if (this._zoomState.scale > 1) return super._onSwipeMove(dx, dy);
 
     // Latch the axis on the first move so a diagonal drag can't flip handlers
@@ -707,6 +768,10 @@ export class ImmersiveSheetViewer extends MediaViewer {
       this._swipeInMap = false;
       return;
     }
+    if (this._touchOwner === 'scroll') {
+      this._touchOwner = null;
+      return;
+    }
     if (this._zoomState.scale > 1) return super._onSwipeCommit(dir);
     if (this._side) {
       if (dir === 'up') {
@@ -733,6 +798,10 @@ export class ImmersiveSheetViewer extends MediaViewer {
     this._swipeAxis = null;
     if (this._swipeInMap) {
       this._swipeInMap = false;
+      return;
+    }
+    if (this._touchOwner === 'scroll') {
+      this._touchOwner = null;
       return;
     }
     if (this._sheetDrag) {

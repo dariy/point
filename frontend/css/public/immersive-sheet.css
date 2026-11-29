@@ -74,8 +74,13 @@ body.ui-hidden .immersive-sheet-hint {
     top: 100vh;
     top: 100dvh;
     z-index: 50;
-    max-height: 100vh;
-    max-height: 100dvh;
+    /* The open sheet stops under the chrome cluster (close, share, slideshow;
+       immersive.css): a strip of the photo shows above it, and a tap there
+       shuts the sheet. The map (atlas.css, z-index 115, above the cluster) is
+       clipped to the scroller, so it cannot cover the buttons. */
+    --immersive-sheet-top-gap: calc(var(--viewer-btn-top) + var(--viewer-btn-size) + var(--spacing-sm));
+    max-height: calc(100vh - var(--immersive-sheet-top-gap));
+    max-height: calc(100dvh - var(--immersive-sheet-top-gap));
     display: flex;
     flex-direction: column;
     background: var(--surface-card, var(--bg-primary));
