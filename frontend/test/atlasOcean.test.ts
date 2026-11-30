@@ -1,8 +1,17 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
 
-import { EXPAND_CLICK_GUARD_MS, SETTLE_FRAMES, createAtlasOcean, defaultIdle, inertChildren, defaultSaveData, presentationForState } from '../src/plugins/tags-atlas/atlasOcean.ts';
+import { EXPAND_CLICK_GUARD_MS, SETTLE_FRAMES, createAtlasOcean, defaultIdle, dockContainer, inertChildren, defaultSaveData, presentationForState } from '../src/plugins/tags-atlas/atlasOcean.ts';
 import { isAtlasListPath, setAtlasLayerState } from '../src/plugins/tags-atlas/atlasLayerState.ts';
+
+/** A slot element (or a scroller): `rect` is where it is on screen now. */
+interface FakeSlot {
+  name: string;
+  rect: { left: number; top: number; width: number; height: number };
+}
+
+/** A fake element for `AtlasWindow.slot` and `scroller`. */
+const fakeSlot = (name: string, rect: FakeSlot['rect']) => ({ name, rect: { ...rect } }) as FakeSlot & HTMLElement;
 
 /**
  * A fake page. `log` records what the ocean did to the map and the layout;
@@ -71,6 +80,8 @@ function fakePage(initial: 'list' | 'mapList' | 'map' = 'map', opts: { saveData?
   const boxObservers = new Set<() => void>();
   // The route watchers (deps.onRoute); `routeTo` tells them.
   const routeWatchers = new Set<(pathname: string) => void>();
+  // The docks the ocean asked for (deps.dock): `slot <name> <left>,<top> <w>x<h>` or `body`.
+  const docks: string[] = [];
   const ocean = createAtlasOcean({
     body,
     container: () => container as unknown as HTMLElement,
@@ -113,12 +124,17 @@ function fakePage(initial: 'list' | 'mapList' | 'map' = 'map', opts: { saveData?
     fromPostChip: (show) => { chip = show; },
     onRoute: (fn) => { routeWatchers.add(fn); return () => { routeWatchers.delete(fn); }; },
     inert: () => { inert++; return () => { inert--; }; },
+    dock: (_c, s, at) => {
+      docks.push(s && at ? `slot ${(s as unknown as FakeSlot).name} ${at.left},${at.top} ${at.width}x${at.height}` : 'body');
+    },
+    rect: (el) => ({ ...(el as unknown as FakeSlot).rect }),
   });
   return {
     ocean,
     body,
     container,
     log,
+    docks,
     get maps() { return maps; },
     /** the page goes idle: run the pending idle callbacks */
     idle() {
@@ -637,6 +653,113 @@ describe('atlasOcean', () => {
       assert.equal(p.container.style.clipPath, '');
     });
 
+    describe('the window in its slot (dock)', () => {
+      const scrollerRect = { left: 0, top: 300, width: 400, height: 500 };
+
+      test('a window with a slot puts the container in the slot, at the box origin, with no clip-path', () => {
+        const p = fakePage('list');
+        const el = fakeSlot('map', slot);
+        p.ocean.present({ kind: 'window', rect: slot, slot: el, center: paris, onTap: () => {} });
+        // Box 400x800 at 0,0; slot at 20,500: the box origin is at -20,-500 in the slot.
+        assert.deepEqual(p.docks, ['slot map -20,-500 400x800']);
+        assert.equal(p.container.style.clipPath, '', 'the slot clips the map');
+        assert.deepEqual(p.log, ['frame 48.85,2.35 0,200'], 'the point is at the slot centre');
+        // The hint and the labels are in box px, as on body: the slot corner.
+        assert.equal(p.container.style.props['--atlas-window-top'], '500px');
+        assert.equal(p.container.style.props['--atlas-window-right'], '20px');
+        assert.deepEqual(p.labelBounds, { left: 20, top: 500, width: 360, height: 200 });
+      });
+
+      test('a scroll calls nothing; hidden puts the container back on body with no pan', () => {
+        const p = fakePage('list');
+        const el = fakeSlot('map', slot);
+        p.ocean.present({ kind: 'window', rect: slot, slot: el, center: paris });
+        // The sheet scrolls by 120.4 px: the browser moves the slot and the map in it.
+        el.rect.top -= 120.4;
+        assert.deepEqual(p.docks, ['slot map -20,-500 400x800']);
+        assert.equal(p.log.length, 1, 'no pan in a scroll');
+        p.ocean.present('hidden');
+        assert.deepEqual(p.docks.slice(-1), ['body']);
+        assert.ok(!p.log.some((l) => l.startsWith('panBy')), 'a hidden map needs no pan: ' + p.log);
+        assert.equal(p.container.style.clipPath, '');
+      });
+
+      test('a present again (a resize) reads the box on body and docks at the new offset', () => {
+        const p = fakePage('list');
+        const el = fakeSlot('map', slot);
+        p.ocean.present({ kind: 'window', rect: slot, slot: el, center: paris });
+        el.rect.top = 450;
+        p.setBox({ left: 0, top: 0, width: 400, height: 760 });
+        assert.equal(p.docks.length, 1, 'a docked box does not follow the box observer');
+        p.ocean.present({ kind: 'window', rect: el.rect, slot: el });
+        assert.deepEqual(p.docks, ['slot map -20,-500 400x800', 'body', 'slot map -20,-450 400x760']);
+        // The undock pans by the slot move (50 up). The box keeps its top-left
+        // corner (as Leaflet does), so the slot is where it was in box px: no other pan.
+        assert.deepEqual(p.log.slice(1), ['panBy 0,50', 'frame - 0,170']);
+      });
+
+      test('expand starts from the slot\'s visible rect now, on body', async () => {
+        const p = fakePage('list');
+        const el = fakeSlot('map', slot);
+        const sc = fakeSlot('scroller', scrollerRect);
+        p.ocean.present({ kind: 'window', rect: slot, clip: scrollerRect, slot: el, scroller: sc, center: paris, onTap: () => {} });
+        // A scroll of 250 px: the slot runs 50 px under the scroller top.
+        el.rect.top = 250;
+        const done = p.ocean.expand({ center: paris, zoom: 6, focusPostSlug: 'a-post' }, 100);
+        assert.deepEqual(p.docks.slice(-1), ['body']);
+        assert.equal(p.container.style.clipPath, 'inset(300px 20px 350px 20px)');
+        assert.ok(p.log.includes('panBy 0,250'));
+        p.tick(50);
+        p.tick(100);
+        await done;
+        assert.deepEqual(p.docks.slice(-1), ['body'], 'the full-box window is on body');
+        assert.equal(p.container.style.clipPath, 'inset(0px 0px 0px 0px)');
+        p.ocean.destroy();
+      });
+
+      test('a tween to a window with a slot runs on body and docks at its end', async () => {
+        const p = fakePage('map', { sheetReturn: true });
+        p.ocean.attach();
+        p.ocean.detach('/posts/a-post');
+        const el = fakeSlot('map', slot);
+        const done = p.ocean.collapse(() => ({ kind: 'window', rect: el.rect, slot: el, center: paris }), 100);
+        p.tick(0);
+        p.tick(50);
+        assert.deepEqual(p.docks, [], 'no dock during the tween');
+        assert.notEqual(p.container.style.clipPath, '');
+        p.tick(100);
+        await done;
+        assert.deepEqual(p.docks, ['slot map -20,-500 400x800']);
+        assert.equal(p.container.style.clipPath, '');
+      });
+
+      test('a slot off the box (a panel at the start of its slide) gets a box around it', () => {
+        const p = fakePage('list');
+        // The slot (500..860) runs 460 px past the 400 px box: the box moves 460 px right.
+        const off = { left: 500, top: 500, width: 360, height: 200 };
+        const el = fakeSlot('map', off);
+        p.ocean.present({ kind: 'window', rect: off, slot: el, center: paris, onTap: () => {} });
+        assert.deepEqual(p.docks, ['slot map -40,-500 400x800']);
+        // The point is at the slot centre in that box (20 px right of the box
+        // centre); the hint is at the slot corner.
+        assert.deepEqual(p.log, ['frame 48.85,2.35 20,200']);
+        assert.equal(p.container.style.props['--atlas-window-right'], '0px');
+        // The panel slides 460 px left, into the box; then the map goes back on body.
+        el.rect.left = 40;
+        void p.ocean.animateTo('full', 100);
+        assert.ok(!p.log.some((l) => l.startsWith('panBy')), 'on body the slot centre is where it was in the box: ' + p.log);
+      });
+
+      test('an attach of a list page puts the container back on body', () => {
+        const p = fakePage('map');
+        const el = fakeSlot('map', slot);
+        p.ocean.present({ kind: 'window', rect: slot, slot: el, center: paris });
+        p.ocean.attach();
+        assert.deepEqual(p.docks, ['slot map -20,-500 400x800', 'body']);
+        assert.equal(p.ocean.presentation(), 'full');
+      });
+    });
+
     describe('the expand hint', () => {
       test('a window with onTap shows the hint at the rect\'s top-right corner', () => {
         const p = fakePage('list');
@@ -1099,6 +1222,35 @@ describe('atlasOcean default deps', () => {
     } finally {
       g.MutationObserver = prevMo;
     }
+  });
+
+  test('dockContainer puts the container in the slot at the box origin, and back on body', () => {
+    const props: Record<string, string> = {};
+    const container = {
+      dataset: {} as Record<string, string>,
+      parentElement: null as unknown,
+      style: {
+        setProperty: (n: string, v: string) => { props[n] = v; },
+        removeProperty: (n: string) => { delete props[n]; },
+      },
+    };
+    const appends: string[] = [];
+    const body = { append: (c: typeof container) => { appends.push('body'); c.parentElement = body; } };
+    const slot = { clientLeft: 1, clientTop: 2, append: (c: typeof container) => { appends.push('slot'); c.parentElement = slot; } };
+    const C = container as unknown as HTMLElement;
+    dockContainer(body as unknown as HTMLElement, C, slot as unknown as HTMLElement, { left: -20, top: -500, width: 400, height: 800 });
+    // The slot's border goes off: the container is placed in its padding box.
+    assert.deepEqual(props, { '--atlas-dock-left': '-21px', '--atlas-dock-top': '-502px', '--atlas-dock-width': '400px', '--atlas-dock-height': '800px' });
+    assert.equal(container.dataset.atlasDocked, 'on');
+    // A second dock in the same slot does not move the node.
+    dockContainer(body as unknown as HTMLElement, C, slot as unknown as HTMLElement, { left: 0, top: 0, width: 400, height: 800 });
+    assert.deepEqual(appends, ['slot']);
+    dockContainer(body as unknown as HTMLElement, C, null);
+    assert.deepEqual(props, {});
+    assert.equal(container.dataset.atlasDocked, undefined);
+    assert.deepEqual(appends, ['slot', 'body']);
+    dockContainer(body as unknown as HTMLElement, C, null);
+    assert.deepEqual(appends, ['slot', 'body'], 'a container on body stays');
   });
 
   test('defaultIdle uses requestIdleCallback and its cancel', () => {

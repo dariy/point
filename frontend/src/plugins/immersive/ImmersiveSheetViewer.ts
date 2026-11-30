@@ -13,9 +13,11 @@
  *
  * The map is not a second map. The sheet has an empty slot (only for a post
  * with its own geo-tag, and only with `tags-atlas` on), and the atlas ocean
- * shows its one map through it (`presentAtlasOcean` with a window). The window
- * follows the slot while the sheet drags, slides and scrolls; the ocean is
- * `hidden` again when the sheet closes or the viewer goes.
+ * shows its one map through it (`presentAtlasOcean` with a window). The ocean
+ * puts its map container in the slot, so the map moves with the slot when the
+ * sheet drags, slides and scrolls, with no call. The viewer presents the
+ * window again only for a new box or slot (a resize, a rotation, a new post);
+ * the ocean is `hidden` again when the sheet closes or the viewer goes.
  *
  * The gesture is a snap: it only ever rests fully open or fully closed, never
  * mid-way. Swipe up opens, swipe down collapses (or, when already closed,
@@ -288,6 +290,8 @@ export class ImmersiveSheetViewer extends MediaViewer {
     const resync = () => {
       this._measureSheet();
       if (this._sheetOpen) this._setSheetOffset(this._sheetHeight, false);
+      // A new box or a new slot size: the ocean measures the window again.
+      if (this._mapShown) this._syncMapWindow();
     };
     // On iOS the resize (a rotation) can come before the layout settles. Sync
     // now, and again after two frames, when the slot has its new place.
@@ -347,10 +351,13 @@ export class ImmersiveSheetViewer extends MediaViewer {
       if (this._currentOffset !== this._sheetHeight) this._setSheetOffset(this._sheetHeight, false);
       const el = this.$('.immersive-sheet-map');
       if (!el) return null;
+      const scroller = this.$('.immersive-sheet-scroll') ?? undefined;
       return {
         kind: 'window',
         rect: el.getBoundingClientRect(),
-        clip: this.$('.immersive-sheet-scroll')?.getBoundingClientRect(),
+        clip: scroller?.getBoundingClientRect(),
+        slot: el,
+        scroller,
         center,
         zoom: SHEET_MAP_ZOOM,
         place: { slug: geo.slug },
@@ -510,7 +517,9 @@ export class ImmersiveSheetViewer extends MediaViewer {
     this.on(this._wrapper, 'touchstart', e => {
       const te = e as TouchEvent;
       this._touchOwner = null;
-      this._touchInScroll = te.touches.length === 1 && this._sheetOpen && !this._side && !!(te.target as Element).closest?.('.immersive-sheet-scroll');
+      const target = te.target as Element;
+      // A touch in the map (the ocean's container is in the slot) is the map's.
+      this._touchInScroll = te.touches.length === 1 && this._sheetOpen && !this._side && !!target.closest?.('.immersive-sheet-scroll') && !target.closest?.('.immersive-sheet-map');
       if (!this._touchInScroll) return;
       this._touchStartX = te.touches[0].clientX;
       this._touchStartY = te.touches[0].clientY;
@@ -543,14 +552,19 @@ export class ImmersiveSheetViewer extends MediaViewer {
     return postGeoTag(this.props.post);
   }
   _wireSheetMap() {
-    if (!this.$('.immersive-sheet-map')) return;
-    this.on(this.$('.immersive-sheet-scroll'), 'scroll', () => this._syncMapWindow(), { passive: true });
-    // The ocean is above the slot, so a touch there reaches the map, not the
-    // sheet. A touch that does land on the slot (the ocean is not over it yet)
-    // still must not drag the sheet.
+    const slot = this.$('.immersive-sheet-map');
+    if (!slot) return;
+    // The ocean's container is in the slot, so a touch there reaches the map
+    // first. It must not drag the sheet.
     this.on(this._wrapper, 'touchstart', e => {
       this._swipeInMap = !!(e.target as Element).closest?.('.immersive-sheet-map');
     }, { capture: true, passive: true });
+    // The viewer's gestures (a swipe, a pinch or a double tap on the photo, a
+    // trackpad step) do not start in the map. Leaflet listens on the container
+    // (below the slot) and on the document, so it still gets them.
+    for (const type of ['touchstart', 'wheel']) {
+      this.on(slot, type, e => e.stopPropagation(), { passive: true });
+    }
     // The keyboard way to the full map: a pointer tap goes through the ocean (onTap).
     this.on(this.$('.immersive-sheet-map'), 'keydown', e => {
       const key = (e as KeyboardEvent).key;
@@ -607,7 +621,8 @@ export class ImmersiveSheetViewer extends MediaViewer {
   /**
    * Put the ocean's window on the slot, or hide the ocean when the slot is off
    * screen (the sheet is shut). The first window of a post centres the geo-tag;
-   * the next ones move the map with the slot, so a pan in the window stays.
+   * the next ones keep the view, so a pan in the window stays. The ocean puts
+   * the map in the slot: a scroll or a move of the sheet needs no call.
    */
   _syncMapWindow() {
     if (this._mapLeaving || this._mapReturning) return;
@@ -618,12 +633,13 @@ export class ImmersiveSheetViewer extends MediaViewer {
       this._hideMapWindow();
       return;
     }
-    const rect = slot.getBoundingClientRect();
-    const scroller = this.$('.immersive-sheet-scroll')?.getBoundingClientRect();
+    const scroller = this.$('.immersive-sheet-scroll') ?? undefined;
     presentAtlasOcean({
       kind: 'window',
-      rect,
-      clip: scroller,
+      rect: slot.getBoundingClientRect(),
+      clip: scroller?.getBoundingClientRect(),
+      slot,
+      scroller,
       center: this._mapShown ? undefined : { lat: geo.latitude, lng: geo.longitude },
       zoom: this._mapShown ? undefined : SHEET_MAP_ZOOM,
       place: this._mapShown ? undefined : { slug: geo.slug },
@@ -641,22 +657,28 @@ export class ImmersiveSheetViewer extends MediaViewer {
     if (atlasPresentation() === 'window') presentAtlasOcean('hidden');
   }
 
-  /** Keep the window on the slot for one sheet slide (a CSS transition). */
-  _followMapWindow() {
+  /**
+   * The window for a new sheet offset. A sheet that shows puts the map in the
+   * slot once (a drag, a slide or a scroll then moves it with the slot). A
+   * shut sheet hides it: at once, or at the end of a closing slide (the map
+   * slides out in the slot).
+   */
+  _placeMapWindow(animate: boolean) {
     this._stopMapFollow();
     if (!this.$('.immersive-sheet-map')) return;
-    const end = performance.now() + SHEET_ANIM_MS + 50;
-    let id = 0;
-    const step = (now: number) => {
+    if (this._currentOffset > 0) {
+      if (!this._mapShown) this._syncMapWindow();
+      return;
+    }
+    if (!animate) {
       this._syncMapWindow();
-      if (now < end) id = requestAnimationFrame(step);
-      else {
-        this._mapFollowStop = null;
-        this._syncMapWindow();
-      }
-    };
-    id = requestAnimationFrame(step);
-    this._mapFollowStop = () => cancelAnimationFrame(id);
+      return;
+    }
+    const id = setTimeout(() => {
+      this._mapFollowStop = null;
+      this._syncMapWindow();
+    }, SHEET_ANIM_MS + 50);
+    this._mapFollowStop = () => clearTimeout(id);
   }
   _stopMapFollow() {
     this._mapFollowStop?.();
@@ -815,14 +837,10 @@ export class ImmersiveSheetViewer extends MediaViewer {
   _setSheetOffset(px: number, animate: boolean) {
     if (this._side) {
       // CSS slides the panel and the stage (the `sheet-open` class); the
-      // window follows the slot during the slide.
+      // map in the slot slides with the panel.
       this._currentOffset = px;
       this._clearSheetTransforms(animate);
-      if (animate) this._followMapWindow();
-      else {
-        this._stopMapFollow();
-        this._syncMapWindow();
-      }
+      this._placeMapWindow(animate);
       return;
     }
     this._currentOffset = px;
@@ -841,11 +859,7 @@ export class ImmersiveSheetViewer extends MediaViewer {
       sheet.style.transition = t;
       sheet.style.transform = `translateY(${-px}px)`;
     }
-    if (animate) this._followMapWindow();
-    else {
-      this._stopMapFollow();
-      this._syncMapWindow();
-    }
+    this._placeMapWindow(animate);
   }
   _openSheet() {
     if (!this._sheetHeight) this._measureSheet();

@@ -8,6 +8,7 @@
  *   clipInsets     the insets that show `rect` of the map box
  *   windowOffset   where the window centre is, from the box centre, in pixels
  *   intersectRect  the part of a rect inside another (a slot in a scroller)
+ *   dockBox        the box moved the least distance to hold a rect (a docked slot)
  *   tweenRect      a rect between two rects at `t` (0…1)
  *   createTapGate  a tap or a drag, from the pointer moves
  */
@@ -89,6 +90,25 @@ export function intersectRect(a: Rect, b: Rect): Rect {
   const right = Math.min(a.left + a.width, b.left + b.width);
   const bottom = Math.min(a.top + a.height, b.top + b.height);
   return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+}
+
+/**
+ * `box` moved the least distance so that it holds `rect` (the same size). A
+ * slot that is off the box (a sheet or a panel at the start of its slide)
+ * gets a box around it, so the map in the slot covers it. A rect larger than
+ * the box gets the box at its top-left corner.
+ */
+export function dockBox(box: Rect, rect: Rect): Rect {
+  const shift = (lo: number, size: number, rlo: number, rsize: number) => {
+    if (rlo < lo || rsize > size) return rlo - lo;
+    return Math.max(0, rlo + rsize - (lo + size));
+  };
+  return {
+    left: box.left + shift(box.left, box.width, rect.left, rect.width),
+    top: box.top + shift(box.top, box.height, rect.top, rect.height),
+    width: box.width,
+    height: box.height,
+  };
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
