@@ -1406,6 +1406,23 @@ body .atlas-layer-map[data-atlas-ocean="window"] {
     touch-action: none;
 }
 
+/* A window in its slot (atlasOcean.ts::dockContainer): the container is a child
+   of the slot, so the browser moves the map with the slot (a scroll, a sheet
+   transform, a slide) in the same frame. The box keeps its size (the Leaflet
+   size and the `atlas-layer-map` container queries do not change), and its
+   origin is where it is on `body`, in slot px. The slot clips it
+   (immersive-sheet.css), so it has no clip-path and no z-index of its own. */
+body .atlas-layer-map[data-atlas-ocean="window"][data-atlas-docked] {
+    position: absolute;
+    left: var(--atlas-dock-left, 0px);
+    top: var(--atlas-dock-top, 0px);
+    right: auto;
+    bottom: auto;
+    width: var(--atlas-dock-width, 100%);
+    height: var(--atlas-dock-height, 100%);
+    z-index: 0;
+}
+
 /* A window is too small for the controls and the overlays: a tap opens the full map. */
 body .atlas-layer-map[data-atlas-ocean="window"] :is(.leaflet-control-container, .atlas-hint, .atlas-legend) {
     display: none;

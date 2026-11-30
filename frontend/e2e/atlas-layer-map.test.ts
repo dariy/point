@@ -342,13 +342,13 @@ describe('Atlas layer map', () => {
       page.on('request', onRequest);
       await page.locator('#grid-mount .post-card').first().click();
       await page.waitForFunction(() => location.pathname.startsWith('/posts/') || location.search.includes('slug='));
-      await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'hidden');
+      await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'hidden');
       assert.equal(await page.evaluate(() => document.body.hasAttribute('data-atlas-layer')
         ? document.body.dataset.atlasLayer : 'list'), 'list');
       assert.equal(await sameMap(), true, 'a post does not destroy the map');
       await page.goBack();
       await page.waitForFunction(() => document.body.dataset.atlasLayer === 'mapList');
-      assert.equal(await page.evaluate(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')!.dataset.atlasOcean), 'mapList');
+      assert.equal(await page.evaluate(() => document.querySelector<HTMLElement>('.atlas-layer-map')!.dataset.atlasOcean), 'mapList');
       assert.equal(await sameMap(), true, 'the map was not rebuilt');
       // The hidden box had another size; the map must not drift for it.
       await page.waitForTimeout(800);
@@ -389,7 +389,7 @@ describe('Atlas layer map', () => {
         // takes no tap. Wait for the expand hint (on only with no tween) and a
         // slot that stays the same for 5 polls.
         await page.waitForFunction(() => {
-          const ocean = document.querySelector<HTMLElement>('body > .atlas-layer-map');
+          const ocean = document.querySelector<HTMLElement>('.atlas-layer-map');
           const slot = document.querySelector('.immersive-sheet-map');
           if (!ocean || !slot || ocean.dataset.atlasOcean !== 'window' || ocean.dataset.atlasWindowHint !== 'on') return false;
           const w = window as unknown as { __slotSettle?: { key: string; n: number } };
@@ -413,7 +413,7 @@ describe('Atlas layer map', () => {
         assert.match(await page.locator('.atlas-layer-map .atlas-node--center').innerText(), /Mapton/);
         await page.waitForTimeout(800);
         const state = await page.evaluate(() => ({
-          presentation: document.querySelector<HTMLElement>('body > .atlas-layer-map')!.dataset.atlasOcean,
+          presentation: document.querySelector<HTMLElement>('.atlas-layer-map')!.dataset.atlasOcean,
           nodes: document.querySelectorAll('.atlas-layer-map .atlas-node').length,
           focus: document.querySelector('.atlas-layer-map .atlas-node--post.atlas-node--sel')?.textContent ?? null,
         }));
@@ -446,10 +446,10 @@ describe('Atlas layer map', () => {
         await page.locator('.immersive-sheet-hint').click();
         const slot = page.locator('.immersive-sheet-map');
         await slot.waitFor();
-        await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'window');
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'window');
         assert.equal(await slot.getAttribute('role'), 'button');
         assert.equal(await slot.getAttribute('aria-label'), 'Open on the map: Mapton');
-        assert.equal(await page.locator('body > .atlas-layer-map').getAttribute('aria-hidden'), 'true', 'one name for a screen reader');
+        assert.equal(await page.locator('.atlas-layer-map').getAttribute('aria-hidden'), 'true', 'one name for a screen reader');
         // Tab from the control before the slot in the sheet.
         await page.locator('.immersive-sheet-grip').focus();
         let focused = false;
@@ -467,8 +467,8 @@ describe('Atlas layer map', () => {
         await page.keyboard.press('Enter');
         await page.waitForURL(/\/tags\/mapton\?/);
         assert.equal(new URL(page.url()).searchParams.get('view'), 'map', page.url());
-        await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'full');
-        assert.equal(await page.locator('body > .atlas-layer-map').getAttribute('aria-hidden'), null, 'the full map is not hidden');
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'full');
+        assert.equal(await page.locator('.atlas-layer-map').getAttribute('aria-hidden'), null, 'the full map is not hidden');
       } finally {
         if (viewport) await page.setViewportSize(viewport);
       }
@@ -480,7 +480,7 @@ describe('Atlas layer map', () => {
       const viewport = page.viewportSize();
       const inMap = () => page.evaluate(() => {
         const el = document.activeElement;
-        return el && el.closest('body > .atlas-layer-map') ? el.outerHTML.slice(0, 120) : false;
+        return el && el.closest('.atlas-layer-map') ? el.outerHTML.slice(0, 120) : false;
       });
       const onMarker = () => page.evaluate(() => !!document.activeElement?.closest('.leaflet-marker-icon'));
       try {
@@ -490,8 +490,8 @@ describe('Atlas layer map', () => {
         await page.locator('.immersive-sheet-hint').click();
         const slot = page.locator('.immersive-sheet-map');
         await slot.waitFor();
-        await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'window');
-        await page.locator('body > .atlas-layer-map .leaflet-marker-icon').first().waitFor({ state: 'attached' });
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'window');
+        await page.locator('.atlas-layer-map .leaflet-marker-icon').first().waitFor({ state: 'attached' });
         await slot.focus();
         for (let i = 0; i < 40; i++) {
           await page.keyboard.press('Tab');
@@ -500,10 +500,10 @@ describe('Atlas layer map', () => {
         await slot.focus();
         await page.keyboard.press('Enter');
         await page.waitForURL(/\/tags\/mapton\?/);
-        await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'full');
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'full');
         assert.equal(
-          await page.locator('body > .atlas-layer-map [inert]').count(), 0, 'nothing in the full map is inert');
-        assert.equal(await page.locator('body > .atlas-layer-map').getAttribute('tabindex'), '0', 'the map keyboard is back');
+          await page.locator('.atlas-layer-map [inert]').count(), 0, 'nothing in the full map is inert');
+        assert.equal(await page.locator('.atlas-layer-map').getAttribute('tabindex'), '0', 'the map keyboard is back');
         await page.locator('body').focus();
         let reached = false;
         for (let i = 0; i < 80 && !reached; i++) {
@@ -538,15 +538,15 @@ describe('Atlas layer map', () => {
         await page.locator('.immersive-sheet-hint').click();
         const slot = page.locator('.immersive-sheet-map');
         await slot.waitFor();
-        const hint = page.locator('body > .atlas-layer-map > .atlas-window-hint');
+        const hint = page.locator('.atlas-layer-map > .atlas-window-hint');
         await page.waitForFunction(() => {
-          const el = document.querySelector('body > .atlas-layer-map > .atlas-window-hint');
+          const el = document.querySelector('.atlas-layer-map > .atlas-window-hint');
           return !!el && getComputedStyle(el).opacity === '1';
         });
         // The sheet slides in: read both boxes in one frame, once the slot stops.
         const corner = await page.waitForFunction(() => {
           const s = document.querySelector('.immersive-sheet-map')!.getBoundingClientRect();
-          const h = document.querySelector('body > .atlas-layer-map > .atlas-window-hint')!.getBoundingClientRect();
+          const h = document.querySelector('.atlas-layer-map > .atlas-window-hint')!.getBoundingClientRect();
           const w = window as unknown as { __slotY?: number };
           const still = w.__slotY === s.top;
           w.__slotY = s.top;
@@ -563,11 +563,11 @@ describe('Atlas layer map', () => {
         assert.equal(top, false, 'pointer-events none: the hit goes through to the map');
         await page.mouse.click(hintBox.x + hintBox.width / 2, hintBox.y + hintBox.height / 2);
         await page.waitForURL(/\/tags\/mapton\?/);
-        await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'full');
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'full');
         assert.equal(await hint.evaluate((el) => getComputedStyle(el).visibility), 'hidden', 'no hint on the full map');
         await page.goBack();
         await page.waitForFunction(() => {
-          const el = document.querySelector<HTMLElement>('body > .atlas-layer-map');
+          const el = document.querySelector<HTMLElement>('.atlas-layer-map');
           return el?.dataset.atlasOcean === 'window' && el.dataset.atlasWindowHint === 'on';
         });
       } finally {
@@ -628,12 +628,12 @@ describe('Atlas layer map', () => {
         if (onIpad) await page.touchscreen.tap(slot.x + 10, slot.y + slot.height - 10);
         else await page.mouse.click(slot.x + 10, slot.y + slot.height - 10);
         await page.waitForURL(/\/tags\/mapton\?/);
-        await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'full');
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'full');
         await page.locator('.atlas-layer-map .atlas-node--post.atlas-node--sel').waitFor({ timeout: 5000 });
 
         await page.goBack();
         await page.waitForURL(/\/posts\/map-probe-two/);
-        await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'window');
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'window');
         await page.waitForTimeout(800);
         const back = await widgetCloud();
         assert.match(back.center ?? '', /Mapton/);
@@ -659,14 +659,14 @@ describe('Atlas layer map', () => {
         await page.locator('.immersive-toggle-btn').first().click();
         await page.locator('.immersive-sheet-hint').click();
         await page.locator('.immersive-sheet-map').waitFor();
-        await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'window');
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'window');
         await page.waitForTimeout(400);
         const slot = (await page.locator('.immersive-sheet-map').boundingBox())!;
         if (onIpad) await page.touchscreen.tap(slot.x + 10, slot.y + slot.height - 10);
         else await page.mouse.click(slot.x + 10, slot.y + slot.height - 10);
         await page.waitForURL(/\/tags\/mapton\?/);
         await page.locator('.error-message').waitFor({ timeout: 5000 });
-        await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'hidden', null, { timeout: 2000 });
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'hidden', null, { timeout: 2000 });
         assert.equal(await page.locator('.immersive-map-leaving').count(), 0, 'no viewer fade is left');
       } finally {
         await page.unroute(block);
@@ -686,7 +686,7 @@ describe('Atlas layer map', () => {
 
     /** The map box, the viewport widths and the Mapton marker centre. */
     const measure = () => page.evaluate(() => {
-      const c = document.querySelector<HTMLElement>('body > .atlas-layer-map')!;
+      const c = document.querySelector<HTMLElement>('.atlas-layer-map')!;
       const box = c.getBoundingClientRect();
       const m = document.querySelector('.atlas-layer-map .atlas-marker')!.getBoundingClientRect();
       return {
@@ -711,7 +711,7 @@ describe('Atlas layer map', () => {
         await page.evaluate((st) => document.body.setAttribute('data-atlas-layer', st), state);
         await page.locator('.atlas-layer-map .atlas-marker').first().waitFor();
         await page.waitForTimeout(700);
-        assert.equal(await page.evaluate(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')!.dataset.atlasOcean), presentation);
+        assert.equal(await page.evaluate(() => document.querySelector<HTMLElement>('.atlas-layer-map')!.dataset.atlasOcean), presentation);
         const start = await measure();
         const fromCentre = (s: typeof start) => ({
           x: s.marker.x - (s.box.left + s.box.width / 2), y: s.marker.y - (s.box.top + s.box.height / 2),
@@ -790,20 +790,18 @@ describe('Atlas layer map', () => {
         await page.locator('.atlas-layer-map .atlas-marker').first().waitFor();
         await page.waitForTimeout(800);
         const widget = () => page.evaluate(() => {
-          const c = document.querySelector<HTMLElement>('body > .atlas-layer-map')!;
+          const c = document.querySelector<HTMLElement>('.atlas-layer-map')!;
           const box = c.getBoundingClientRect();
           const slot = document.querySelector('.immersive-sheet-map')!.getBoundingClientRect();
           const scroller = document.querySelector('.immersive-sheet-scroll')!.getBoundingClientRect();
           const m = document.querySelector('.atlas-layer-map .atlas-marker')!.getBoundingClientRect();
-          // inset(top right bottom left), with the short forms of CSS.
-          const v = (c.style.clipPath.match(/inset\(([^)]*)\)/)?.[1] ?? '').split(/\s+/).map(parseFloat);
-          const [t, r = t, b = t, l = r] = v;
-          const top = Math.max(slot.top, scroller.top);
-          const bottom = Math.min(slot.bottom, scroller.bottom);
           return {
             presentation: c.dataset.atlasOcean,
-            clip: { top: t, right: r, bottom: b, left: l },
-            want: { top: top - box.top, right: box.right - slot.right, bottom: box.bottom - bottom, left: slot.left - box.left },
+            // The container is in the slot (atlasOcean.ts::dockContainer): the slot clips it.
+            docked: !!c.parentElement?.matches('.immersive-sheet-map'),
+            clip: c.style.clipPath,
+            box: { left: box.left, top: box.top, width: box.width, height: box.height },
+            scroller: { top: scroller.top, bottom: scroller.bottom },
             marker: { x: m.left + m.width / 2, y: m.top + m.height / 2 },
             centre: { x: slot.left + slot.width / 2, y: slot.top + slot.height / 2 },
           };
@@ -811,9 +809,8 @@ describe('Atlas layer map', () => {
         const check = (w: Awaited<ReturnType<typeof widget>>, label: string) => {
           const text = `${label}: ${JSON.stringify(w)}`;
           assert.equal(w.presentation, 'window', text);
-          for (const k of ['top', 'right', 'bottom', 'left'] as const) {
-            assert.ok(Math.abs(w.clip[k]! - w.want[k]) <= 1, `the clip is the slot (${k}): ${text}`);
-          }
+          assert.ok(w.docked, 'the map is in the slot: ' + text);
+          assert.equal(w.clip, '', 'the slot clips the map, not a clip-path: ' + text);
           assert.ok(Math.abs(w.marker.x - w.centre.x) <= 2 && Math.abs(w.marker.y - w.centre.y) <= 2,
             'the place is at the slot centre: ' + text);
         };
@@ -1234,7 +1231,7 @@ describe('Atlas layer map', () => {
     const view = (place: string | null) => page.evaluate((name) => {
       const wrap = document.querySelector('.immersive-sheet-mode');
       const sheet = document.querySelector<HTMLElement>('.immersive-sheet');
-      const ocean = document.querySelector<HTMLElement>('body > .atlas-layer-map');
+      const ocean = document.querySelector<HTMLElement>('.atlas-layer-map');
       const slot = document.querySelector('.immersive-sheet-map')?.getBoundingClientRect();
       const dot = name ? document.querySelector(`.atlas-layer-map .atlas-marker[aria-label="${name}"] .atlas-marker__dot`)?.getBoundingClientRect() : null;
       return {

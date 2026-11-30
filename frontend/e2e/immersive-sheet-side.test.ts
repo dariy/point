@@ -116,9 +116,26 @@ describe('Immersive sheet in touch landscape', () => {
       grip: r('.immersive-sheet-grip'),
       sheetVisibility: getComputedStyle(sheet).visibility,
       uiHidden: document.body.classList.contains('ui-hidden'),
-      ocean: document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean ?? null,
-      clip: document.querySelector<HTMLElement>('body > .atlas-layer-map')?.style.clipPath ?? '',
-      box: r('body > .atlas-layer-map'),
+      ocean: document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean ?? null,
+      clip: document.querySelector<HTMLElement>('.atlas-layer-map')?.style.clipPath ?? '',
+      box: r('.atlas-layer-map'),
+      // The ocean's container is in the slot (atlasOcean.ts::dockContainer).
+      docked: !!document.querySelector('.immersive-sheet-map > .atlas-layer-map'),
+      // The map takes a touch at the centre of the slot's visible part, and not
+      // 6 px left of the slot (the panel column) or above the scroller.
+      hits: (() => {
+        const slot = document.querySelector('.immersive-sheet-map')?.getBoundingClientRect();
+        const sc = document.querySelector('.immersive-sheet-scroll')?.getBoundingClientRect();
+        if (!slot || !sc) return null;
+        const top = Math.max(slot.top, sc.top);
+        const bottom = Math.min(slot.bottom, sc.bottom);
+        const inMap = (x: number, y: number) => !!document.elementFromPoint(x, y)?.closest('.atlas-layer-map');
+        return {
+          centre: inMap(slot.left + slot.width / 2, (top + bottom) / 2),
+          left: inMap(slot.left - 6, (top + bottom) / 2),
+          above: sc.top > 0 ? inMap(slot.left + slot.width / 2, sc.top - 2) : false,
+        };
+      })(),
       path: location.pathname,
     };
   });
@@ -176,7 +193,7 @@ describe('Immersive sheet in touch landscape', () => {
 
   /** The ocean hides after the panel slide: wait for it, so a touch reaches the photo. */
   const oceanGone = () => page.waitForFunction(() => {
-    const map = document.querySelector('body > .atlas-layer-map');
+    const map = document.querySelector('.atlas-layer-map');
     return !map || getComputedStyle(map).visibility === 'hidden';
   });
 
@@ -193,22 +210,21 @@ describe('Immersive sheet in touch landscape', () => {
     await settle();
   };
 
-  /** The ocean shows through the slot: a window clipped to the slot inside the column. */
+  /**
+   * The ocean shows through the slot: a window in the slot (the container is
+   * its child, with no clip-path), and the map takes touches only in the
+   * slot's visible part.
+   */
   const windowOnSlot = async (label: string) => {
     const end = Date.now() + 3000;
     for (;;) {
       const l = await layout();
       try {
-        assert.equal(l.ocean, 'window', `${label}: ${JSON.stringify(l)}`);
-        const v = (l.clip.match(/inset\(([^)]*)\)/)?.[1] ?? '').split(/\s+/).map(parseFloat);
-        const [t, r = t, b = t, lft = r] = v;
-        const top = Math.max(l.slot!.y, l.scroller!.y);
-        const bottom = Math.min(l.slot!.bottom, l.scroller!.bottom);
-        const want = { t: top - l.box!.y, r: l.box!.right - l.slot!.right, b: l.box!.bottom - bottom, l: l.slot!.x - l.box!.x };
-        const got = { t, r, b, l: lft };
-        for (const k of ['t', 'r', 'b', 'l'] as const) {
-          assert.ok(Math.abs(got[k]! - want[k]) <= 1, `${label}: the clip is the slot (${k}): ${JSON.stringify({ got, want })}`);
-        }
+        const text = `${label}: ${JSON.stringify(l)}`;
+        assert.equal(l.ocean, 'window', text);
+        assert.ok(l.docked, `the map is in the slot: ${text}`);
+        assert.equal(l.clip, '', `the slot clips the map: ${text}`);
+        assert.deepEqual(l.hits, { centre: true, left: false, above: false }, `the map is only in the slot: ${text}`);
         return l;
       } catch (e) {
         if (Date.now() > end) throw e;

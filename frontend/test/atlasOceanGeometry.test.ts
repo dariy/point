@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert';
 
 import {
-  clipInsets, createTapGate, easeInOut, insetCss, insetsEmpty, intersectRect, TAP_SLOP_PX, tweenPoint, tweenRect, windowOffset,
+  clipInsets, createTapGate, dockBox, easeInOut, insetCss, insetsEmpty, intersectRect, TAP_SLOP_PX, tweenPoint, tweenRect, windowOffset,
 } from '../src/plugins/tags-atlas/atlasOceanGeometry.ts';
 import { PRESS_SLOP_PX } from '../src/utils/pointerMode.ts';
 
@@ -74,6 +74,19 @@ describe('atlasOceanGeometry', () => {
     const none = intersectRect({ left: 20, top: 100, width: 360, height: 100 }, scroller);
     assert.equal(none.height, 0);
     assert.equal(insetsEmpty(clipInsets(none, box), box), true);
+  });
+
+  test('dockBox: a rect in the box keeps the box; a rect off it moves the box the least distance', () => {
+    const r = { left: 20, top: 500, width: 360, height: 200 };
+    assert.deepEqual(dockBox(box, r), box);
+    // A sheet at the start of its slide: the slot is under the viewport.
+    assert.deepEqual(dockBox(box, { ...r, top: 900 }), { ...box, top: 300 });
+    // A panel at the start of its slide: the slot is right of the viewport.
+    assert.deepEqual(dockBox(box, { ...r, left: 420 }), { ...box, left: 380 });
+    // Above and left of the box.
+    assert.deepEqual(dockBox(box, { ...r, left: -50, top: -10 }), { ...box, left: -50, top: -10 });
+    // A rect larger than the box: the box at its top-left corner.
+    assert.deepEqual(dockBox(box, { left: 10, top: 10, width: 500, height: 100 }), { ...box, left: 10 });
   });
 
   test('tweenRect at t = 0, 0.5 and 1', () => {

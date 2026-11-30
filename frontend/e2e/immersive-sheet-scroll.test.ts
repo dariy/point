@@ -6,6 +6,9 @@
 // 2. One touch in the scroller has one owner (ImmersiveSheetViewer.ts::
 //    _wireSheetScroll). A drag down with the scroll at the top drags the
 //    sheet. All other drags scroll the content and do not move the sheet.
+// 3. The map moves with its slot in each frame of a scroll and of a sheet
+//    drag: the ocean's container is in the slot, so the browser moves both
+//    together. No JS pans the map (the map pane's transform does not change).
 //
 // The drags are real touches (CDP Input.dispatchTouchEvent), because the test
 // is about the native scroll. Thus Chromium only.
@@ -98,6 +101,11 @@ describe('Immersive bottom sheet: buttons and scroll', { skip: onIpad ? 'CDP tou
       close: r('.lightbox-close'),
       share: r('.carousel-share-btn'),
       slot: r('.immersive-sheet-map'),
+      // The map takes a touch at the centre of the slot.
+      mapAtSlot: (() => {
+        const b = document.querySelector('.immersive-sheet-map')?.getBoundingClientRect();
+        return !!b && !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('.atlas-layer-map');
+      })(),
     };
   });
 
@@ -163,5 +171,71 @@ describe('Immersive bottom sheet: buttons and scroll', { skip: onIpad ? 'CDP tou
     await drag(x, y - 120, 300);
     const s4 = await state();
     assert.ok(!s4.open, 'a drag down from the top shuts the sheet: ' + JSON.stringify(s4));
+  });
+
+  /**
+   * Record, in each animation frame until `stop` and while the ocean shows the
+   * window, the slot rect minus the map pane rect, and count the writes to the
+   * map pane's style (a Leaflet pan).
+   */
+  const startSampling = () => page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>('.atlas-layer-map .leaflet-map-pane')!;
+    const slot = document.querySelector<HTMLElement>('.immersive-sheet-map')!;
+    const w = window as unknown as { __mapFollow: { diffs: { x: number; y: number }[]; slotYs: number[]; paneWrites: number; stop: boolean } };
+    const rec = { diffs: [] as { x: number; y: number }[], slotYs: [] as number[], paneWrites: 0, stop: false };
+    w.__mapFollow = rec;
+    new MutationObserver((m) => { rec.paneWrites += m.length; }).observe(pane, { attributes: true, attributeFilter: ['style'] });
+    const map = document.querySelector<HTMLElement>('.atlas-layer-map')!;
+    const step = () => {
+      if (rec.stop) return;
+      requestAnimationFrame(step);
+      if (map.dataset.atlasOcean !== 'window') return;
+      const s = slot.getBoundingClientRect();
+      const p = pane.getBoundingClientRect();
+      rec.diffs.push({ x: s.left - p.left, y: s.top - p.top });
+      rec.slotYs.push(s.top);
+    };
+    requestAnimationFrame(step);
+  });
+  const stopSampling = () => page.evaluate(() => {
+    const w = window as unknown as { __mapFollow: { diffs: { x: number; y: number }[]; slotYs: number[]; paneWrites: number; stop: boolean } };
+    w.__mapFollow.stop = true;
+    return w.__mapFollow;
+  });
+  const assertFollows = (rec: { diffs: { x: number; y: number }[]; slotYs: number[]; paneWrites: number }, what: string) => {
+    const moved = Math.max(...rec.slotYs) - Math.min(...rec.slotYs);
+    assert.ok(moved > 50, `${what}: the slot moved (${moved}px in ${rec.slotYs.length} frames)`);
+    const d0 = rec.diffs[0];
+    const off = rec.diffs.map((d) => Math.max(Math.abs(d.x - d0.x), Math.abs(d.y - d0.y)));
+    // 0, but for float noise (a layout unit is 1/64 px).
+    assert.ok(Math.max(...off) < 0.01, `${what}: the map moves with the slot in each frame: ${JSON.stringify(off)}`);
+    assert.equal(rec.paneWrites, 0, `${what}: no pan of the map`);
+  };
+
+  it('the map moves with its slot in each frame of a scroll and of a sheet drag', async () => {
+    await openSheet();
+    await page.locator('.atlas-layer-map .leaflet-map-pane').waitFor({ state: 'attached' });
+    await settled();
+    const s0 = await state();
+    assert.ok(s0.mapAtSlot, 'the map shows in the slot: ' + JSON.stringify(s0));
+    const x = s0.scroller!.x + 40;
+    const y = s0.scroller!.y + s0.scroller!.h * 0.5;
+
+    // A scroll of the content.
+    await startSampling();
+    await drag(x, y + 120, -240);
+    const scroll = await stopSampling();
+    assert.ok((await state()).scrollTop > 100, 'the drag scrolled the content');
+    assertFollows(scroll, 'scroll');
+
+    // Back to the top, then a drag down drags the sheet and shuts it. The map
+    // is in the slot for the drag and the slide, then hidden.
+    while ((await state()).scrollTop > 0) await drag(x, y - 120, 300);
+    assert.ok((await state()).open, 'still open');
+    await startSampling();
+    await drag(x, y - 120, 160);
+    const sheet = await stopSampling();
+    assert.ok(!(await state()).open, 'the drag down shut the sheet');
+    assertFollows(sheet, 'sheet drag');
   });
 });

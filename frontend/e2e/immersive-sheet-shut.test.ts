@@ -106,7 +106,7 @@ describe('Immersive sheet: the shut does not blink', () => {
     await page.locator('.immersive-sheet-hint').tap();
     await page.waitForFunction(() => document.querySelector('.immersive-sheet-mode.sheet-open'));
     // The ocean shows through the slot.
-    await page.waitForFunction(() => document.querySelector<HTMLElement>('body > .atlas-layer-map')?.dataset.atlasOcean === 'window');
+    await page.waitForFunction(() => document.querySelector<HTMLElement>('.atlas-layer-map')?.dataset.atlasOcean === 'window');
     await settle();
   };
 
@@ -120,7 +120,7 @@ describe('Immersive sheet: the shut does not blink', () => {
       const w = window as unknown as { __shutTrace: Promise<unknown> };
       const img0 = document.querySelector<HTMLImageElement>('.immersive-visuals .immersive-bg-image')!;
       const src0 = img0.currentSrc || img0.src;
-      const map = document.querySelector<HTMLElement>('body > .atlas-layer-map')!;
+      const map = document.querySelector<HTMLElement>('.atlas-layer-map')!;
       const t: Trace = { replaced: 0, srcs: [], hidden: [], sizes: [], unclipped: [], oceanRuns: [], frames: 0 };
       const onRun = (e: Event) => {
         if (e.target === map) t.oceanRuns.push(`${(e as TransitionEvent).propertyName} from ${map.dataset.atlasOcean}`);
@@ -152,7 +152,9 @@ describe('Immersive sheet: the shut does not blink', () => {
             }
           }
           const ms2 = getComputedStyle(map);
-          if (ms2.visibility !== 'hidden' && !map.style.clipPath) {
+          // A map in the slot (atlasOcean.ts::dockContainer) is clipped by the slot.
+          const docked = !!map.parentElement?.closest('.immersive-sheet-map');
+          if (ms2.visibility !== 'hidden' && !map.style.clipPath && !docked) {
             const b = map.getBoundingClientRect();
             t.unclipped.push(`${ms}ms ocean=${map.dataset.atlasOcean} transform=${ms2.transform} top=${Math.round(b.top)} h=${Math.round(b.height)}`);
           }

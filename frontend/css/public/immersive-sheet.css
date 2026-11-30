@@ -203,10 +203,15 @@ body.ui-hidden .immersive-sheet-hint {
     aspect-ratio: 1;
     margin: 0 0 var(--spacing-md) var(--spacing-lg);
     background: var(--bg-tertiary);
+    /* The atlas ocean puts its map container in the slot (atlasOcean.ts::dockContainer).
+       The container keeps the box of the whole map; the slot shows its part,
+       and the scroller clips the slot. */
+    position: relative;
+    overflow: hidden;
 }
 
-/* The slot is the control that opens the full map. The map (atlas.css, z-index
-   115) is above the slot and clipped to it, so the ring goes outside the clip. */
+/* The slot is the control that opens the full map. The map is in the slot and
+   clipped to it, so the ring goes outside the clip. */
 .immersive-sheet-map:focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 3px;
