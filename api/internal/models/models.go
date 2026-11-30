@@ -61,6 +61,8 @@ type Medium struct {
 	Metadata         sql.NullString `json:"metadata"`
 	OriginalMetadata sql.NullString `json:"original_metadata"`
 	IsPublic         int64          `json:"is_public"`
+	DeletedAt        sql.NullTime   `json:"deleted_at"`
+	Phash            sql.NullInt64  `json:"phash"`
 }
 
 type OauthClient struct {
@@ -106,6 +108,17 @@ type Post struct {
 	InstagramPublishedAt sql.NullTime   `json:"instagram_published_at"`
 	InstagramError       sql.NullString `json:"instagram_error"`
 	InstagramID          sql.NullString `json:"instagram_id"`
+}
+
+type PostRevision struct {
+	ID        int64     `json:"id"`
+	PostID    int64     `json:"post_id"`
+	Kind      string    `json:"kind"`
+	CreatedAt time.Time `json:"created_at"`
+	Title     string    `json:"title"`
+	Content   string    `json:"content"`
+	Tags      string    `json:"tags"`
+	Css       string    `json:"css"`
 }
 
 type PostTag struct {

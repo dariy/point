@@ -83,6 +83,56 @@ export function getHealth(): Promise<{
   return api.get('/api/system/health');
 }
 
+/**
+ * The status of one site health item, and of the report (its worst item).
+ * `info` is a choice of the admin, not a problem (scheduled backups are off):
+ * it shows no dashboard dot.
+ */
+export type SiteHealthStatus = 'ok' | 'info' | 'warn' | 'fail';
+
+/**
+ * One site health check result — services.HealthItem in
+ * api/internal/services/site_health.go. `ids` are the repair targets (media
+ * IDs for derivatives and originals, post IDs for references), at most 100;
+ * `count` is the full number.
+ */
+export interface SiteHealthItem {
+  key: 'derivatives' | 'originals' | 'references' | 'backup' | 'restore_check' | 'storage';
+  status: SiteHealthStatus;
+  count: number;
+  ids?: number[];
+  /** Media paths that a published post shows and that have no live media row. */
+  samples?: string[];
+  /** A short English reason for info, warn and fail. */
+  detail?: string;
+  /** The time of the last backup or the last restore check. */
+  at?: string;
+  /** The check stopped at its time limit: the count is not complete. */
+  partial?: boolean;
+  free_bytes?: number;
+  total_bytes?: number;
+}
+
+export interface SiteHealthReport {
+  checked_at: string;
+  duration_ms: number;
+  status: SiteHealthStatus;
+  items: SiteHealthItem[];
+}
+
+/**
+ * The cached site health report. The server runs the checks only when no
+ * report exists yet in its process, so this call is cheap.
+ */
+export function getHealthChecks(): Promise<SiteHealthReport> {
+  return api.get('/api/system/health/checks');
+}
+
+/** Run the site health checks again and get the new report. */
+export function refreshHealthChecks(): Promise<SiteHealthReport> {
+  return api.post('/api/system/health/checks');
+}
+
 export interface JobView {
   id: number;
   kind: string;
@@ -181,6 +231,131 @@ export function backupDownloadUrl(filename: string, token: string): string {
   return `/api/system/backups/${encodeURIComponent(filename)}/download?token=${encodeURIComponent(token)}`;
 }
 
+/** Row counts in a portable export (see docs/features/export.md). */
+export interface ExportCounts {
+  posts: number;
+  pages: number;
+  media: number;
+  tags: number;
+}
+
+/** The result of the last portable export. */
+export interface ExportResult {
+  /** Empty when the export failed. */
+  filename?: string;
+  /** Bytes. */
+  size?: number;
+  sha256?: string;
+  created_at: string;
+  counts: ExportCounts;
+  /** The first originals that were not on disk. */
+  missing?: string[];
+  missing_count: number;
+  error?: string;
+  duration_ms: number;
+}
+
+export interface ExportStatus {
+  running: boolean;
+  last: ExportResult | null;
+}
+
+export function getExport(): Promise<ExportStatus> {
+  return api.get('/api/system/export');
+}
+
+/** Start a portable export in the background; poll getExport for the result. */
+export function startExport(): Promise<{ status: string }> {
+  return api.post('/api/system/export');
+}
+
+/**
+ * Re-verify the password and get a one-time token to download the export.
+ *
+ * @param sha256pw - sha256-hex of the account password
+ */
+export function authorizeExportDownload(
+  filename: string,
+  sha256pw: string,
+): Promise<{ token: string }> {
+  return api.post(`/api/system/export/${encodeURIComponent(filename)}/authorize-download`, {
+    current_name: sha256pw,
+  });
+}
+
+/** The URL a browser navigates to in order to stream the export archive. */
+export function exportDownloadUrl(filename: string, token: string): string {
+  return `/api/system/export/${encodeURIComponent(filename)}/download?token=${encodeURIComponent(token)}`;
+}
+
+/** The state of a running portable import. */
+export interface ImportProgress {
+  /** "check" (the first pass), "tags", "posts", "media" or "finish". */
+  phase: string;
+  total: ExportCounts;
+  done: ExportCounts;
+}
+
+/** The result of the last portable import. */
+export interface ImportResult {
+  started_at: string;
+  source_version?: string;
+  exported_at: string;
+  /** The rows the import wrote. */
+  counts: ExportCounts;
+  /** The first files that were not imported, or not as they are in the archive. */
+  problems?: string[];
+  problem_count: number;
+  error?: string;
+  duration_ms: number;
+}
+
+export interface ImportStatus {
+  running: boolean;
+  progress: ImportProgress | null;
+  last: ImportResult | null;
+  /** The import goes into a site without posts and media only. */
+  empty: boolean;
+}
+
+export function getImport(): Promise<ImportStatus> {
+  return api.get('/api/system/import');
+}
+
+/**
+ * Upload a portable export archive and start the import. The server refuses
+ * a site with posts or media, and an unknown format version. Uses XHR so the
+ * File streams as the raw body and we get upload progress.
+ *
+ * @param sha256pw - sha256-hex of the account password
+ * @param onProgress - 0..1 upload progress
+ */
+export function uploadImportArchive(
+  file: File,
+  sha256pw: string,
+  onProgress?: (fraction: number) => void,
+): Promise<{ status: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/system/import');
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Content-Type', 'application/gzip');
+    xhr.setRequestHeader('X-Confirm-Password', sha256pw);
+    xhr.upload.addEventListener('progress', (e) => {
+      if (onProgress && e.lengthComputable) onProgress(e.loaded / e.total);
+    });
+    xhr.addEventListener('load', () => {
+      // An error body is {"detail": "..."} (the API error handler).
+      let body: { status?: string; detail?: string; message?: string } = {};
+      try { body = JSON.parse(xhr.responseText || '{}'); } catch { /* non-JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300) resolve({ status: body.status ?? 'started' });
+      else reject(new Error(body.detail || body.message || `Import failed (${xhr.status})`));
+    });
+    xhr.addEventListener('error', () => reject(new Error('Upload failed')));
+    xhr.send(file);
+  });
+}
+
 export interface BackupUpload {
   status: string;
   filename: string;
@@ -211,10 +386,11 @@ export function uploadBackupArchive(
       if (onProgress && e.lengthComputable) onProgress(e.loaded / e.total);
     });
     xhr.addEventListener('load', () => {
-      let body: Partial<BackupUpload> = {};
+      // The API error handler writes {"detail": "..."}; a success body has "message".
+      let body: Partial<BackupUpload> & { detail?: string } = {};
       try { body = JSON.parse(xhr.responseText || '{}'); } catch { /* non-JSON */ }
       if (xhr.status >= 200 && xhr.status < 300) resolve(body as BackupUpload);
-      else reject(new Error(body.message || `Upload failed (${xhr.status})`));
+      else reject(new Error(body.detail || body.message || `Upload failed (${xhr.status})`));
     });
     xhr.addEventListener('error', () => reject(new Error('Upload failed')));
     xhr.send(file);
@@ -347,4 +523,19 @@ export function auditPostLinks(): Promise<{
   scanned: number;
 }> {
   return api.get('/api/system/audit/post-links');
+}
+
+/**
+ * The status of the dashboard health dot: the worst site health item, and
+ * `warn` for any failed job. Null when every item is ok or info, or nothing is
+ * known.
+ */
+export function healthDotStatus(
+  report: SiteHealthReport | null,
+  failedJobs: number,
+): 'warn' | 'fail' | null {
+  const items = report?.items || [];
+  if (items.some((i) => i.status === 'fail')) return 'fail';
+  if (failedJobs > 0 || items.some((i) => i.status === 'warn')) return 'warn';
+  return null;
 }

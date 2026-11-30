@@ -66,6 +66,9 @@ type MediaService struct {
 	// prewarming is held for the life of a background prewarm so a second
 	// rebuild does not start a duplicate one. See startPrewarm.
 	prewarming atomic.Bool
+	// prewarmDone counts the background prewarm in flight, so tests can wait
+	// for the end of the work instead of polling the flag on a clock.
+	prewarmDone sync.WaitGroup
 
 	// jobs and ffmpeg run the video transcode. See media_video.go.
 	jobs         *JobService
@@ -160,6 +163,49 @@ func (s *MediaService) GetStorageUsage(ctx context.Context) (int64, error) {
 	return int64(usage.Float64), nil
 }
 
+// DuplicatePolicy says what UploadFile does when the library already holds
+// media with the same SHA-256 (media.checksum).
+type DuplicatePolicy int
+
+const (
+	// DuplicateReuse returns a live match and creates no row. A match that is
+	// only in the trash stays there, and the upload becomes a new row: only
+	// the user restores from the trash ("Use the existing file"). This is the
+	// default for callers with no user to ask: the Instagram import, the
+	// audio post, the MCP upload, a client that sends no on_duplicate.
+	DuplicateReuse DuplicatePolicy = iota
+	// DuplicateAsk returns a *DuplicateMediaError and changes nothing, so the
+	// client can offer "Use the existing file" or "Upload again".
+	DuplicateAsk
+	// DuplicateKeep stores the upload as a new row next to the existing one:
+	// the "Upload again" answer.
+	DuplicateKeep
+)
+
+// ParseDuplicatePolicy reads the on_duplicate form value of the upload
+// endpoints: "ask", "new", or "existing" (also the empty value).
+func ParseDuplicatePolicy(v string) (DuplicatePolicy, bool) {
+	switch v {
+	case "", "existing":
+		return DuplicateReuse, true
+	case "ask":
+		return DuplicateAsk, true
+	case "new":
+		return DuplicateKeep, true
+	}
+	return DuplicateReuse, false
+}
+
+// DuplicateMediaError is the DuplicateAsk result: the upload has the same
+// bytes as Existing, which can be in the trash.
+type DuplicateMediaError struct {
+	Existing models.Medium
+}
+
+func (e *DuplicateMediaError) Error() string {
+	return fmt.Sprintf("media %d has the same content", e.Existing.ID)
+}
+
 type UploadFileParams struct {
 	Content  []byte
 	Filename string
@@ -167,35 +213,25 @@ type UploadFileParams struct {
 	AltText  string
 	Caption  string
 	PostID   *int64
+	// OriginalPath, when set, is the path to keep for the original
+	// ("originals/YYYY/MM/file"), as the portable import does. The upload
+	// then refuses a path that is not clean or that is already on disk.
+	OriginalPath string
+	// OnDuplicate applies when media with the same checksum exists.
+	OnDuplicate DuplicatePolicy
 }
 
 func (s *MediaService) UploadFile(ctx context.Context, p UploadFileParams) (models.Medium, error) {
 	checksum := CalculateChecksum(p.Content)
 
-	// Check duplicate
-	existing, err := s.repo.GetMediaByChecksum(ctx, checksum)
-	if err == nil {
-		return existing, nil
+	if existing, ok, err := s.findDuplicate(ctx, checksum, p.OnDuplicate); ok || err != nil {
+		return existing, err
 	}
 
 	now := time.Now().UTC().Round(0)
-	datePath := fmt.Sprintf("%d/%02d", now.Year(), now.Month())
-
-	// Create directories
-	originalsDir := filepath.Join(s.cfg.StoragePath, "media", "originals", datePath)
-	if err := os.MkdirAll(originalsDir, 0755); err != nil {
+	originalRelPath, originalFullPath, err := s.originalTarget(p, now)
+	if err != nil {
 		return models.Medium{}, err
-	}
-
-	// Strip any directory components from the user-provided filename to
-	// prevent path traversal (e.g. "../../etc/passwd").
-	safeFilename := filepath.Base(filepath.Clean("/" + p.Filename))
-	uniqueFilename := fmt.Sprintf("%d_%s", now.Unix(), safeFilename)
-	originalRelPath := filepath.Join("originals", datePath, uniqueFilename)
-	mediaBase := filepath.Clean(filepath.Join(s.cfg.StoragePath, "media"))
-	originalFullPath := filepath.Clean(filepath.Join(mediaBase, originalRelPath))
-	if !strings.HasPrefix(originalFullPath, mediaBase+string(filepath.Separator)) {
-		return models.Medium{}, fmt.Errorf("invalid media path")
 	}
 
 	// Process media
@@ -289,6 +325,7 @@ func (s *MediaService) UploadFile(ctx context.Context, p UploadFileParams) (mode
 		Height:           height,
 		PostID:           postID,
 		Checksum:         checksum,
+		Phash:            phashValue(decoded),
 		AltText:          sql.NullString{String: p.AltText, Valid: p.AltText != ""},
 		Caption:          sql.NullString{String: p.Caption, Valid: p.Caption != ""},
 		Metadata:         metadataJSON,
@@ -310,6 +347,230 @@ func (s *MediaService) UploadFile(ctx context.Context, p UploadFileParams) (mode
 	s.enqueueTranscode(ctx, media)
 
 	return media, nil
+}
+
+// findDuplicate applies policy to the media row with checksum, if there is
+// one. It returns ok when the caller must return existing (or err) and store
+// nothing. DuplicateKeep never looks. DuplicateAsk returns a
+// *DuplicateMediaError. DuplicateReuse returns a live match; a match that is
+// only in the trash is not restored, and the upload becomes a new row.
+func (s *MediaService) findDuplicate(ctx context.Context, checksum string, policy DuplicatePolicy) (models.Medium, bool, error) {
+	if policy == DuplicateKeep {
+		return models.Medium{}, false, nil
+	}
+	existing, err := s.repo.GetMediaByChecksum(ctx, checksum)
+	if err != nil {
+		return models.Medium{}, false, nil
+	}
+	if policy == DuplicateAsk {
+		return models.Medium{}, true, &DuplicateMediaError{Existing: existing}
+	}
+	// GetMediaByChecksum gives a live row first, so a trashed match means no
+	// live copy. No silent restore: store a new row.
+	if existing.DeletedAt.Valid {
+		return models.Medium{}, false, nil
+	}
+	return existing, true, nil
+}
+
+// originalTarget returns the relative and the full path of a new original,
+// and makes its directory. It refuses a path outside the media directory, and
+// a given OriginalPath that is not clean or that is already on disk.
+func (s *MediaService) originalTarget(p UploadFileParams, now time.Time) (string, string, error) {
+	datePath := fmt.Sprintf("%d/%02d", now.Year(), now.Month())
+
+	// Strip any directory components from the user-provided filename to
+	// prevent path traversal (e.g. "../../etc/passwd").
+	safeFilename := filepath.Base(filepath.Clean("/" + p.Filename))
+	uniqueFilename := fmt.Sprintf("%d_%s", now.Unix(), safeFilename)
+	originalRelPath := filepath.Join("originals", datePath, uniqueFilename)
+	if p.OriginalPath != "" {
+		rel, ok := exportMediaPath(p.OriginalPath)
+		if !ok {
+			return "", "", wrapKind(ErrInvalidInput, fmt.Errorf("invalid media path %q", p.OriginalPath))
+		}
+		originalRelPath = filepath.FromSlash(rel)
+	}
+	mediaBase := filepath.Clean(filepath.Join(s.cfg.StoragePath, "media"))
+	originalFullPath := filepath.Clean(filepath.Join(mediaBase, originalRelPath))
+	if p.OriginalPath == "" {
+		// A second copy of the same file in the same second ("Upload again")
+		// must not overwrite the first: add a counter until the name is free.
+		for n := 2; ; n++ {
+			if _, err := os.Stat(originalFullPath); err != nil {
+				break
+			}
+			uniqueFilename = fmt.Sprintf("%d_%d_%s", now.Unix(), n, safeFilename)
+			originalRelPath = filepath.Join("originals", datePath, uniqueFilename)
+			originalFullPath = filepath.Clean(filepath.Join(mediaBase, originalRelPath))
+		}
+	}
+	if !strings.HasPrefix(originalFullPath, mediaBase+string(filepath.Separator)) {
+		return "", "", fmt.Errorf("invalid media path")
+	}
+	if p.OriginalPath != "" {
+		if _, err := os.Lstat(originalFullPath); err == nil {
+			return "", "", wrapKind(ErrConflict, fmt.Errorf("media path %q is already on disk", p.OriginalPath))
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(originalFullPath), 0755); err != nil {
+		return "", "", err
+	}
+	return originalRelPath, originalFullPath, nil
+}
+
+// uploadMemoryLimit is the largest file that UploadFileFromPath reads into
+// memory: the upload limit (MAX_UPLOAD_SIZE_MB, 50 MB if not set). An upload
+// already holds a file of this size in memory.
+func (s *MediaService) uploadMemoryLimit() int64 {
+	mb := 50
+	if s.cfg != nil && s.cfg.MaxUploadSizeMB > 0 {
+		mb = s.cfg.MaxUploadSizeMB
+	}
+	return int64(mb) << 20
+}
+
+// uploadEXIFReadBytes is the part of a large file that UploadFileFromPath
+// reads for the EXIF. The EXIF block of a JPEG or TIFF is near the start.
+const uploadEXIFReadBytes = 4 << 20
+
+// UploadFileFromPath is UploadFile for the file at srcPath. p.Content is not
+// used. A file of uploadMemoryLimit or less goes through UploadFile in memory,
+// as an upload does. A larger file is not read into memory: the checksum, the
+// image size and the EXIF come from the file, and the file moves into the
+// media directory. Such an image gets its thumbnails on request, and a video
+// gets no HEVC flag. The caller removes srcPath if it is still there after
+// the call.
+func (s *MediaService) UploadFileFromPath(ctx context.Context, srcPath string, p UploadFileParams) (models.Medium, error) {
+	st, err := os.Stat(srcPath)
+	if err != nil {
+		return models.Medium{}, err
+	}
+	if st.Size() <= s.uploadMemoryLimit() {
+		content, err := os.ReadFile(srcPath)
+		if err != nil {
+			return models.Medium{}, err
+		}
+		p.Content = content
+		return s.UploadFile(ctx, p)
+	}
+	return s.uploadLargeFile(ctx, srcPath, st.Size(), p)
+}
+
+func (s *MediaService) uploadLargeFile(ctx context.Context, srcPath string, size int64, p UploadFileParams) (models.Medium, error) {
+	f, err := os.Open(srcPath)
+	if err != nil {
+		return models.Medium{}, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return models.Medium{}, err
+	}
+	checksum := hex.EncodeToString(h.Sum(nil))
+	if existing, ok, err := s.findDuplicate(ctx, checksum, p.OnDuplicate); ok || err != nil {
+		return existing, err
+	}
+
+	var width, height sql.NullInt64
+	var metadata map[string]interface{}
+	fileType := "file"
+	switch {
+	case strings.HasPrefix(p.MimeType, "image/"):
+		fileType = "image"
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return models.Medium{}, err
+		}
+		cfg, err := s.checkPixelsReader(f)
+		if err != nil {
+			return models.Medium{}, err
+		}
+		width = sql.NullInt64{Int64: int64(cfg.Width), Valid: cfg.Width > 0}
+		height = sql.NullInt64{Int64: int64(cfg.Height), Valid: cfg.Height > 0}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return models.Medium{}, err
+		}
+		metadata = s.extractEXIF(io.LimitReader(f, uploadEXIFReadBytes))
+	case strings.HasPrefix(p.MimeType, "video/"):
+		fileType = "video"
+	case strings.HasPrefix(p.MimeType, "audio/"):
+		fileType = "audio"
+	}
+	var metadataJSON sql.NullString
+	if len(metadata) > 0 {
+		if mj, err := json.Marshal(metadata); err == nil {
+			metadataJSON = sql.NullString{String: string(mj), Valid: true}
+		}
+	}
+
+	now := time.Now().UTC().Round(0)
+	originalRelPath, originalFullPath, err := s.originalTarget(p, now)
+	if err != nil {
+		return models.Medium{}, err
+	}
+	if err := moveFile(srcPath, originalFullPath); err != nil {
+		return models.Medium{}, err
+	}
+
+	var postID sql.NullInt64
+	if p.PostID != nil {
+		postID = sql.NullInt64{Int64: *p.PostID, Valid: true}
+	}
+	media, err := s.repo.CreateMedia(ctx, models.CreateMediaParams{
+		Filename:         p.Filename,
+		OriginalPath:     originalRelPath,
+		FileType:         fileType,
+		MimeType:         p.MimeType,
+		FileSize:         size,
+		Width:            width,
+		Height:           height,
+		PostID:           postID,
+		Checksum:         checksum,
+		AltText:          sql.NullString{String: p.AltText, Valid: p.AltText != ""},
+		Caption:          sql.NullString{String: p.Caption, Valid: p.Caption != ""},
+		Metadata:         metadataJSON,
+		OriginalMetadata: metadataJSON,
+		UploadedAt:       now,
+	})
+	if err != nil {
+		_ = os.Remove(originalFullPath)
+		return models.Medium{}, err
+	}
+	s.tagPostFromGPS(ctx, p.PostID, metadata)
+	if fileType == "image" {
+		// The image is not decoded here: the phash job hashes it later.
+		s.enqueuePhash(ctx, media.ID)
+	}
+	s.enqueueTranscode(ctx, media)
+	return media, nil
+}
+
+// moveFile moves src to dst. It copies the file when a rename cannot move it,
+// for example to another file system.
+func moveFile(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	_ = os.Remove(src)
+	return nil
 }
 
 // tagPostFromGPS reverse-geocodes the GPS coordinates found in EXIF metadata and
@@ -433,6 +694,7 @@ func (s *MediaService) ImportFromPath(ctx context.Context, srcPath string) (mode
 		Height:           height,
 		PostID:           sql.NullInt64{},
 		Checksum:         checksum,
+		Phash:            phashValue(decoded),
 		AltText:          sql.NullString{},
 		Caption:          sql.NullString{},
 		Metadata:         metadataJSON,
@@ -667,50 +929,160 @@ func (s *MediaService) RevertEXIF(ctx context.Context, id int64) (models.Medium,
 	})
 }
 
+// DeleteMedia moves one media file to the trash. The files stay on disk and
+// the row becomes private at once; RestoreMedia undoes it, and
+// PermanentlyDeleteMedia removes the files. Trashing a trashed file is a no-op.
 func (s *MediaService) DeleteMedia(ctx context.Context, id int64) error {
 	media, err := s.getMedia(ctx, id)
 	if err != nil {
 		return err
 	}
-
-	// Delete files
-	originalFull := filepath.Join(s.cfg.StoragePath, "media", media.OriginalPath)
-	_ = os.Remove(originalFull)
-	s.removeHEIFArchive(media)
-
-	if media.ThumbnailPath.Valid {
-		thumbnailFull := filepath.Join(s.cfg.StoragePath, "media", media.ThumbnailPath.String)
-		_ = os.Remove(thumbnailFull)
-	}
-	s.removeAllVariants(media.OriginalPath)
-
-	return s.repo.DeleteMedia(ctx, id)
+	_, err = s.trash(ctx, []models.Medium{media})
+	return err
 }
 
+// BulkDeleteMedia moves the given media files to the trash and returns how many
+// it moved. IDs that do not exist or are already in the trash are skipped.
 func (s *MediaService) BulkDeleteMedia(ctx context.Context, ids []int64) (int, error) {
-	// Fetch records first so we can remove the files
 	records, err := s.repo.GetMediaByIDs(ctx, ids)
 	if err != nil {
 		return 0, err
 	}
+	return s.trash(ctx, records)
+}
 
-	// Remove files from disk
+// trash moves the live records in the list to the trash. The UPDATE makes them
+// private in the same statement; each record that was public then gets an
+// audit row in media_visibility_log, as every other visibility change does.
+func (s *MediaService) trash(ctx context.Context, records []models.Medium) (int, error) {
+	var ids []int64
+	var wasPublic []int64
 	for _, m := range records {
-		originalFull := filepath.Join(s.cfg.StoragePath, "media", m.OriginalPath)
-		_ = os.Remove(originalFull)
-		s.removeHEIFArchive(m)
-		if m.ThumbnailPath.Valid {
-			thumbnailFull := filepath.Join(s.cfg.StoragePath, "media", m.ThumbnailPath.String)
-			_ = os.Remove(thumbnailFull)
+		if m.DeletedAt.Valid {
+			continue
 		}
-		s.removeAllVariants(m.OriginalPath)
+		ids = append(ids, m.ID)
+		if m.IsPublic != 0 {
+			wasPublic = append(wasPublic, m.ID)
+		}
 	}
-
-	if err := s.repo.DeleteMediaByIDs(ctx, ids); err != nil {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	n, err := s.repo.TrashMediaByIDs(ctx, ids)
+	if err != nil {
 		return 0, err
 	}
+	for _, id := range wasPublic {
+		if err := s.repo.SetMediaPublic(ctx, id, false, nil); err != nil {
+			slog.Warn("failed to log media visibility on trash", "media_id", id, "error", err)
+		}
+	}
+	return int(n), nil
+}
 
-	return len(records), nil
+// RestoreMedia takes the given media files out of the trash and returns how
+// many it restored. Visibility is calculated again from the posts, so a file
+// that a visible published post shows is public again.
+func (s *MediaService) RestoreMedia(ctx context.Context, ids []int64) (int, error) {
+	records, err := s.repo.GetMediaByIDs(ctx, ids)
+	if err != nil {
+		return 0, err
+	}
+	var trashed []int64
+	var paths []string
+	for _, m := range records {
+		if m.DeletedAt.Valid {
+			trashed = append(trashed, m.ID)
+			paths = append(paths, m.OriginalPath)
+		}
+	}
+	if len(trashed) == 0 {
+		return 0, nil
+	}
+	n, err := s.repo.RestoreMediaByIDs(ctx, trashed)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.UpdateMediaVisibilityForPaths(ctx, paths); err != nil {
+		return int(n), fmt.Errorf("restore media: recalculate visibility: %w", err)
+	}
+	return int(n), nil
+}
+
+// PermanentlyDeleteMedia removes trashed media files from disk and deletes
+// their rows. It is the "Delete now" of the trash view, and it refuses a file
+// that is not in the trash: a live file goes to the trash first.
+func (s *MediaService) PermanentlyDeleteMedia(ctx context.Context, id int64) error {
+	media, err := s.getMedia(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !media.DeletedAt.Valid {
+		return wrapKind(ErrConflict, errors.New("media is not in the trash"))
+	}
+	s.removeFiles(media)
+	return s.repo.DeleteMedia(ctx, id)
+}
+
+// TrashRetentionDays is how long the trash keeps a post or a media file before
+// the scheduled purge removes it. The purge queries in sql/queries.sql
+// (PurgeExpiredTrashedPosts, ListExpiredTrashedMediaIDs) carry the same number,
+// and so does the admin (frontend/src/utils/formatters.ts TRASH_RETENTION_DAYS).
+const TrashRetentionDays = 30
+
+// PurgeExpiredTrash permanently deletes the media files that have been in the
+// trash for more than TrashRetentionDays, with their files on disk. It returns
+// how many it deleted. One failure does not stop the others; the first error
+// comes back after the loop.
+func (s *MediaService) PurgeExpiredTrash(ctx context.Context) (int, error) {
+	ids, err := s.repo.ListExpiredTrashedMediaIDs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var purged int
+	var firstErr error
+	for _, id := range ids {
+		if err := s.PermanentlyDeleteMedia(ctx, id); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("purge media %d: %w", id, err)
+			}
+			continue
+		}
+		purged++
+	}
+	return purged, firstErr
+}
+
+// removeFiles removes the original, the HEIF archive, the poster and every
+// derived variant of a media record from disk.
+func (s *MediaService) removeFiles(m models.Medium) {
+	_ = os.Remove(filepath.Join(s.cfg.StoragePath, "media", m.OriginalPath))
+	s.removeHEIFArchive(m)
+	if m.ThumbnailPath.Valid {
+		_ = os.Remove(filepath.Join(s.cfg.StoragePath, "media", m.ThumbnailPath.String))
+	}
+	s.removeAllVariants(m.OriginalPath)
+}
+
+// ListTrashedMedia returns one page of the media trash, newest first.
+func (s *MediaService) ListTrashedMedia(ctx context.Context, page, perPage int32) ([]models.Medium, int64, error) {
+	offset := (page - 1) * perPage
+	media, err := s.repo.ListTrashedMedia(ctx, models.ListTrashedMediaParams{
+		Limit:  int64(perPage),
+		Offset: int64(offset),
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	total, err := s.repo.CountTrashedMedia(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	if media == nil {
+		media = []models.Medium{}
+	}
+	return media, total, nil
 }
 
 func (s *MediaService) ListOrphanedMedia(ctx context.Context, page, perPage int32) ([]models.Medium, int64, error) {
@@ -722,32 +1094,23 @@ func (s *MediaService) ListOrphanedMedia(ctx context.Context, page, perPage int3
 	return media, count, nil
 }
 
-// CleanupOrphaned deletes all media with no linked post. Returns count and freed bytes.
+// CleanupOrphaned moves all live media with no linked post to the trash.
+// Returns the count and the bytes the files hold. The bytes stay on disk until
+// the trash is emptied.
 func (s *MediaService) CleanupOrphaned(ctx context.Context) (int, int64, error) {
 	all, err := s.repo.ListOrphanedMedia(ctx, 10000, 0)
 	if err != nil {
 		return 0, 0, err
 	}
-
 	var freed int64
-	var ids []int64
 	for _, m := range all {
-		ids = append(ids, m.ID)
 		freed += m.FileSize
-		_ = os.Remove(filepath.Join(s.cfg.StoragePath, "media", m.OriginalPath))
-		s.removeHEIFArchive(m)
-		if m.ThumbnailPath.Valid {
-			_ = os.Remove(filepath.Join(s.cfg.StoragePath, "media", m.ThumbnailPath.String))
-		}
-		s.removeAllVariants(m.OriginalPath)
 	}
-
-	if len(ids) > 0 {
-		if err := s.repo.DeleteMediaByIDs(ctx, ids); err != nil {
-			return 0, 0, err
-		}
+	n, err := s.trash(ctx, all)
+	if err != nil {
+		return 0, 0, err
 	}
-	return len(ids), freed, nil
+	return n, freed, nil
 }
 
 // StorageStats holds aggregate storage info.
@@ -908,8 +1271,9 @@ func (s *MediaService) storePoster(ctx context.Context, media models.Medium, pos
 
 	// Drop the rungs cut from the previous poster. Variant would notice the
 	// newer source on its own, but a re-capture that lands within the same
-	// filesystem timestamp granularity would not move mtime forward.
-	s.removeAllVariants(media.OriginalPath)
+	// filesystem timestamp granularity would not move mtime forward. Keep the
+	// transcode: it comes from the video, not from the poster.
+	s.removeImageVariants(media.OriginalPath)
 
 	if media.ThumbnailPath.Valid && media.ThumbnailPath.String != thumbRel {
 		_ = os.Remove(filepath.Join(mediaBase, media.ThumbnailPath.String))
@@ -1238,10 +1602,17 @@ func (s *MediaService) writeLadder(ctx context.Context, originalPath string, src
 // is keyed on the original's path and has no DB row, so one left behind is
 // invisible and permanent. Best-effort — a missing file is the common case.
 func (s *MediaService) removeAllVariants(originalPath string) {
+	s.removeImageVariants(originalPath)
+	_ = os.Remove(filepath.Join(s.mediaBase(), VideoTranscodeRelPath(originalPath)))
+}
+
+// removeImageVariants deletes the image rungs of a media item and keeps its
+// video transcode. A new poster replaces the source of the rungs only; the
+// transcode comes from the original video, which does not change.
+func (s *MediaService) removeImageVariants(originalPath string) {
 	for _, size := range VariantSizes {
 		_ = os.Remove(s.variantFullPath(originalPath, size))
 	}
-	_ = os.Remove(filepath.Join(s.mediaBase(), VideoTranscodeRelPath(originalPath)))
 }
 
 // prewarmLimit bounds the eager regeneration a rebuild kicks off: the N most
@@ -1331,6 +1702,110 @@ func (s *MediaService) RebuildThumbnails(ctx context.Context) (RebuildResult, er
 	}
 	res.VideoJobs = videoJobs
 	return res, nil
+}
+
+// MaxDerivativeRebuild bounds the media IDs that one RebuildDerivatives call
+// takes. Each image costs one decode on the request, so the bound keeps the
+// request short.
+const MaxDerivativeRebuild = 100
+
+// DerivativeRebuildResult reports what RebuildDerivatives did. Rebuilt counts
+// the images whose ladder it wrote. VideoJobs counts the poster and transcode
+// jobs it enqueued. Failed lists the IDs it could not repair: no live row, no
+// original file, or a file that does not decode.
+type DerivativeRebuildResult struct {
+	Rebuilt   int     `json:"rebuilt"`
+	VideoJobs int     `json:"video_jobs"`
+	Failed    []int64 `json:"failed"`
+}
+
+// RebuildDerivatives writes the missing derived files of the given media
+// items only. It is the repair for the derivatives item of the site health
+// checks, and it satisfies the same rule (derivativeMissing):
+//   - for an image, it writes each missing or stale rung up to
+//     UploadMaxVariantSize from one decode;
+//   - for a video, it enqueues the transcode job when no fresh transcode
+//     exists, and the poster job when the poster or its file is gone.
+//
+// It does not purge other files, roll the thumbnail generation or drop the
+// public pages: a rung that was missing has no copy in a cache. Images are
+// done in sequence on the caller's context, because the decode semaphore is
+// shared with live requests. Video jobs run behind it.
+func (s *MediaService) RebuildDerivatives(ctx context.Context, ids []int64) (DerivativeRebuildResult, error) {
+	res := DerivativeRebuildResult{Failed: []int64{}}
+	if len(ids) == 0 {
+		return res, wrapKind(ErrInvalidInput, errors.New("no media ids"))
+	}
+	if len(ids) > MaxDerivativeRebuild {
+		return res, wrapKind(ErrInvalidInput, fmt.Errorf("at most %d media ids per call", MaxDerivativeRebuild))
+	}
+	base := s.mediaBase()
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		m, err := s.getMedia(ctx, id)
+		if errors.Is(err, ErrMediaNotFound) || (err == nil && m.DeletedAt.Valid) {
+			res.Failed = append(res.Failed, id)
+			continue
+		}
+		if err != nil {
+			return res, err
+		}
+		srcFull := filepath.Clean(filepath.Join(base, m.OriginalPath))
+		if !strings.HasPrefix(srcFull, base+string(filepath.Separator)) || !fileExists(srcFull) {
+			res.Failed = append(res.Failed, id)
+			continue
+		}
+		switch {
+		case strings.EqualFold(m.FileType, "image"):
+			if err := s.rebuildImageLadder(ctx, m, srcFull); err != nil {
+				slog.Warn("derivative rebuild failed", "media_id", id, "error", err)
+				res.Failed = append(res.Failed, id)
+				continue
+			}
+			res.Rebuilt++
+		case s.canRunVideoJobs(m):
+			// The poster goes first. Storing a poster removes the derived
+			// files of the item, the transcode too, so a transcode job goes
+			// after each poster job. The worker runs jobs one at a time in
+			// order of their IDs.
+			poster := !s.posterOnDisk(m) && s.enqueueVideoJob(ctx, JobKindVideoPoster, id)
+			if poster {
+				res.VideoJobs++
+			}
+			if (poster || s.TranscodedVideo(m) == "") && s.enqueueVideoJob(ctx, JobKindVideoTranscode, id) {
+				res.VideoJobs++
+			}
+		}
+	}
+	return res, nil
+}
+
+// rebuildImageLadder decodes an image once and writes each missing or stale
+// rung up to UploadMaxVariantSize. It shares the Variant flight key, so a
+// request for the same image at the same time does not decode it again.
+// It stores the decoded size on a row with
+// none, so the health check then knows which rungs the image needs.
+func (s *MediaService) rebuildImageLadder(ctx context.Context, m models.Medium, srcFull string) error {
+	_, err, _ := s.variantFlight.Do(strconv.FormatInt(m.ID, 10), func() (any, error) {
+		data, err := os.ReadFile(srcFull)
+		if err != nil {
+			return nil, err
+		}
+		src, err := s.decodeImage(ctx, data)
+		if err != nil {
+			return nil, err
+		}
+		s.backfillDimensions(ctx, m, src)
+		return nil, s.writeLadder(ctx, m.OriginalPath, src, extractICC(data), srcFull, UploadMaxVariantSize)
+	})
+	return err
 }
 
 // OrientationFixSetting records that the one-time purge of variants cut
@@ -1501,7 +1976,9 @@ func (s *MediaService) startPrewarm(ctx context.Context) int {
 	// The request's context is cancelled the moment the response is written;
 	// the values on it are still worth carrying into the background work.
 	bg := context.WithoutCancel(ctx)
+	s.prewarmDone.Add(1)
 	go func() {
+		defer s.prewarmDone.Done()
 		defer s.prewarming.Store(false)
 		s.prewarm(bg, rows)
 	}()
@@ -2074,7 +2551,13 @@ func (s *MediaService) decodeImage(ctx context.Context, data []byte) (image.Imag
 // The deferred AVIF and HEIC path calls it on its own, so the upload refuses
 // an oversized image before the slow decode starts.
 func (s *MediaService) checkPixels(data []byte) (image.Config, error) {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	return s.checkPixelsReader(bytes.NewReader(data))
+}
+
+// checkPixelsReader is checkPixels for an image that r gives. It reads only
+// the header.
+func (s *MediaService) checkPixelsReader(r io.Reader) (image.Config, error) {
+	cfg, _, err := image.DecodeConfig(r)
 	if limit := s.maxImagePixels(); limit > 0 {
 		if err != nil {
 			// Unreadable header. Fall through to the full decode, which

@@ -133,6 +133,23 @@ CREATE TABLE IF NOT EXISTS post_tags (
 -- instead of fetching each matching row from the table.
 CREATE INDEX IF NOT EXISTS idx_post_tags_tag_id_post_id ON post_tags(tag_id, post_id);
 
+-- PostRevisions — one saved version of a post (NF-9). The editor makes one at
+-- each manual save, at publish, at a restore and at the last autosave of an
+-- editor session. Other autosaves make none. content carries the media order,
+-- because a post's media are the paths in its body. tags is a JSON array of tag
+-- names. The rows go with the post when it is permanently deleted.
+CREATE TABLE IF NOT EXISTS post_revisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '[]',
+    css TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_post_revisions_post_id ON post_revisions(post_id, id DESC);
+
 -- TagRelationships (Hierarchy)
 CREATE TABLE IF NOT EXISTS tag_relationships (
     parent_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
@@ -154,17 +171,31 @@ CREATE TABLE IF NOT EXISTS media (
     height INTEGER,
     post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL,
     uploaded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    checksum VARCHAR(64) NOT NULL UNIQUE,
+    -- SHA-256 of the uploaded original. Not unique: "Upload again" at a
+    -- duplicate prompt keeps a second row with the same bytes (NF-16).
+    checksum VARCHAR(64) NOT NULL,
     alt_text VARCHAR(500),
     caption VARCHAR(1000),
     metadata TEXT,
     original_metadata TEXT,
-    is_public INTEGER NOT NULL DEFAULT 0
+    is_public INTEGER NOT NULL DEFAULT 0,
+    -- Set when the media is moved to the trash. A trashed row keeps its files
+    -- on disk and is never public. NULL means the media is live.
+    deleted_at DATETIME,
+    -- 64-bit difference hash (dHash) of the decoded image, as a signed
+    -- integer. Two images with a small Hamming distance between their hashes
+    -- are "possible duplicates" (NF-16). NULL for a file that is not an image,
+    -- an image that did not decode, and an old image the backfill job has not
+    -- reached yet.
+    phash INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_media_post_id ON media(post_id);
 CREATE INDEX IF NOT EXISTS idx_media_uploaded_at ON media(uploaded_at);
 CREATE INDEX IF NOT EXISTS idx_media_checksum ON media(checksum);
 CREATE INDEX IF NOT EXISTS idx_media_original_path ON media(original_path);
+-- Partial on IS NOT NULL for the same reason as idx_posts_trashed: it holds
+-- only the trash, so the library queries cannot pick it.
+CREATE INDEX IF NOT EXISTS idx_media_trashed ON media(deleted_at DESC) WHERE deleted_at IS NOT NULL;
 
 -- Sessions
 CREATE TABLE IF NOT EXISTS sessions (

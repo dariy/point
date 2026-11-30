@@ -25,8 +25,8 @@ layout: the map is a square on the left, from the top to the bottom of the viewp
 width `--atlas-layer-map-w = min(100dvh, 100vw - 20rem)`. The header, the list and the
 footer are in the column on the right. In `mapList` and `map` the handle is a vertical bar on
 the map's right edge (see [Gestures](#gestures)). HeaderFold folds the header for the column
-width. The list is a grid of square cards that scrolls. `gridFit.ts::computePerPage` fits the
-page to the column: whole rows, enough to fill its height. A rotation or a change of input
+width. The list is a grid of square cards. `gridFit.ts::computePerPage` fits the page to the
+column: only the whole rows that fit in its height, so the footer does not cut a card. A rotation or a change of input
 changes the layout without a reload, and the map keeps its centre. `list` and `map` keep the
 layout of the table above; in `map` the handle is the vertical bar on the right edge.
 The post viewer (`immersive-sheet`) uses the same test for its own side layout: see
@@ -76,6 +76,14 @@ row in `mapList`, the footer background in `mapList` and `map`, and the post lis
   On `/tags/<slug>`, the home page `/` opens. On `/`, only the selection is cleared.
 - **Tap on a cluster dot**: the map fits the places of the cluster. No place is selected,
   and the route does not change. See [Clusters](#clusters).
+
+A tap can move a little. A pen or touch press that moves less than 10 px
+(`utils/pointerMode.ts::PRESS_SLOP_PX`) is a tap, so a pencil tip that skids on the glass still
+opens the place. A mouse press starts a drag at 3 px, the Leaflet default. The window tap and the
+place peek use the same 10 px for a pen or a touch; the window tap uses 6 px for a mouse.
+`utils/leaflet.ts::setPressTolerance` sets the drag start of each map for each press. Leaflet
+measures `|dx| + |dy|`, and the window tap and the peek measure `Math.hypot`. Thus a diagonal skid
+of 7 px on each axis still starts a map drag.
 
 When the layer map is 320 px high or less (a short window, or a small phone on its side), the
 legend is one button to the right of the zoom control. The button opens the filters in one row.

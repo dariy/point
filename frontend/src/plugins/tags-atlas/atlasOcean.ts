@@ -18,9 +18,25 @@
  * A window does not resize the map. The container keeps its box, moves above
  * the viewer and is clipped to the rect (`clip-path: inset(…)`, which also
  * clips hit-testing: a click outside the rect reaches the page below). The view
- * is offset so `center` sits at the rect centre. In a window, drag and pinch
- * move the map; a tap (no move past TAP_SLOP_PX) calls `onTap`, and a tap on a
- * place calls `onTap` too, not the place's tag page. `animateTo` tweens the
+ * is offset so `center` sits at the rect centre.
+ *
+ * A window with a `slot` (the element of the rect) puts the container in the
+ * slot (`deps.dock`): the box size stays, and the box origin is where it was
+ * on `body`, in slot px. A slot off the box (a sheet or a panel at the start
+ * of its slide) moves the box the least distance to hold it (`dockBox`), so
+ * the map covers the slot when the slide ends. The slot clips the map (atlas.css), and the browser
+ * moves the map with the slot in the same frame (a scroll, a transform, a
+ * slide), with no JS and no pan. Each present measures the box on `body` and
+ * puts the container in the slot again. Before a tween, `hidden`, another
+ * presentation or a box read, the container goes back to `body`
+ * (`undock`): the clip is the slot's visible rect now. For a tween or a new
+ * window, the map pans by the slot move since the dock, so the point at the
+ * slot centre stays there.
+ *
+ * In a window, drag and pinch
+ * move the map; a tap (no move past TAP_SLOP_PX for a mouse, PRESS_SLOP_PX for
+ * a pen or a touch) calls `onTap`, and a tap on a place calls `onTap` too, not
+ * the place's tag page. `animateTo` tweens the
  * clip (and the window centre) from one presentation to the next, at a fixed
  * zoom; under `prefers-reduced-motion: reduce` it is instant.
  *
@@ -29,6 +45,9 @@
  * container and the rect corner in `--atlas-window-top` and
  * `--atlas-window-right` (box px). The hint is off during a tween, so it fades
  * out when the window grows and comes back when the window is on its slot.
+ *
+ * A window that goes to `hidden` goes at once, with no slide: without its
+ * clip the whole map would slide up over the page.
  *
  * A box change (a rotation) puts the window on the new box at once: a new clip
  * and a new offset, and the point at the window centre stays there. A present
@@ -81,7 +100,7 @@ import { raw, setHTML } from '../../utils/helpers.ts';
 import { onRoute } from '../../store.ts';
 
 import {
-  clipInsets, createTapGate, easeInOut, insetCss, insetsEmpty, intersectRect, tweenPoint, tweenRect, windowOffset,
+  clipInsets, createTapGate, dockBox, easeInOut, insetCss, insetsEmpty, intersectRect, tweenPoint, tweenRect, windowOffset,
 } from './atlasOceanGeometry.ts';
 
 import type { AtlasLayerState } from './atlasLayerState.ts';
@@ -106,6 +125,13 @@ export interface AtlasWindow {
   clip?: Rect;
   /** A tap in the window (not a drag or a pinch), or a tap on a place. */
   onTap?: () => void;
+  /**
+   * The element of `rect`. The container goes into it (see the file comment),
+   * and `rect` is read from it again when the container leaves it.
+   */
+  slot?: HTMLElement;
+  /** The element of `clip`, read again with `slot`. */
+  scroller?: HTMLElement;
   /**
    * The place at `center` (a post's geo-tag). A present with `center` opens
    * its cloud with one ring; chips outside `rect` are not drawn (the rect is
@@ -202,6 +228,13 @@ export interface AtlasOceanDeps {
   onRoute(fn: (pathname: string) => void): () => void;
   /** Take the container and its content out of the focus order (`inertChildren`). Returns a stop. */
   inert(container: HTMLElement): () => void;
+  /**
+   * Put the container in `slot`, with its box at `at` (slot px), or back on
+   * `body` (`slot` null). The box size does not change.
+   */
+  dock(container: HTMLElement, slot: HTMLElement | null, at?: Rect): void;
+  /** An element's rect in viewport px. */
+  rect(el: HTMLElement): Rect;
 }
 
 export interface AtlasOcean {
@@ -282,6 +315,24 @@ export function inertChildren(el: HTMLElement): () => void {
   };
 }
 
+/** `deps.dock` in the app: the container in a window's slot, or on `body`. */
+export function dockContainer(body: HTMLElement, container: HTMLElement, slot: HTMLElement | null, at?: Rect): void {
+  const s = container.style;
+  if (!slot || !at) {
+    delete container.dataset.atlasDocked;
+    for (const p of ['left', 'top', 'width', 'height']) s.removeProperty(`--atlas-dock-${p}`);
+    if (container.parentElement !== body) body.append(container);
+    return;
+  }
+  // `at` is from the slot's border box; the container is placed in its padding box.
+  s.setProperty('--atlas-dock-left', `${at.left - slot.clientLeft}px`);
+  s.setProperty('--atlas-dock-top', `${at.top - slot.clientTop}px`);
+  s.setProperty('--atlas-dock-width', `${at.width}px`);
+  s.setProperty('--atlas-dock-height', `${at.height}px`);
+  container.dataset.atlasDocked = 'on';
+  if (container.parentElement !== slot) slot.append(container);
+}
+
 function defaultObserveBox(container: HTMLElement, fn: () => void): () => void {
   if (typeof ResizeObserver !== 'function') return () => {};
   const ro = new ResizeObserver(() => fn());
@@ -341,6 +392,8 @@ function defaultDeps(): AtlasOceanDeps {
       return () => { stop(); };
     },
     inert: inertChildren,
+    dock: (container, slot, at) => dockContainer(document.body, container, slot, at),
+    rect: (el) => el.getBoundingClientRect(),
   };
 }
 
@@ -383,6 +436,8 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
   let stopRouteWatch: (() => void) | null = null;
   // The window keeps the map out of the Tab order: a stop, or null.
   let stopInert: (() => void) | null = null;
+  // The container is in the window's slot: the slot rect and the box at the dock (viewport px).
+  let docked: { rect: Rect; box: Rect } | null = null;
 
   /** End a pending expand: no hold timer, no route watch. */
   const dropExpand = () => {
@@ -428,7 +483,7 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
    * a tap calls `onTap`, a click after a drag does nothing.
    */
   const listen = (el: HTMLElement) => {
-    const down = (e: PointerEvent) => gate.down(e.pointerId, e.clientX, e.clientY);
+    const down = (e: PointerEvent) => gate.down(e.pointerId, e.clientX, e.clientY, e.pointerType);
     const move = (e: PointerEvent) => gate.move(e.pointerId, e.clientX, e.clientY);
     const up = (e: PointerEvent) => gate.up(e.pointerId);
     const click = (e: MouseEvent) => {
@@ -467,7 +522,8 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
    * settles (a present with no centre).
    */
   const onBox = () => {
-    if (current !== 'window' || !win || cancelTween || !container || !winBox) return;
+    // A docked box has a fixed size; the page presents again on a resize.
+    if (current !== 'window' || !win || cancelTween || !container || !winBox || docked) return;
     const box = deps.box(container);
     if (box.width === winBox.width && box.height === winBox.height) return;
     presentWindow({ ...win, center: undefined, zoom: undefined });
@@ -511,8 +567,45 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
     return current === 'hidden' ? null : box;
   };
 
+  /** The window as it is on screen now: a docked slot moved with the page. */
+  const liveWindow = (w: AtlasWindow): AtlasWindow => (w.slot
+    ? { ...w, rect: deps.rect(w.slot), clip: w.scroller ? deps.rect(w.scroller) : w.clip }
+    : w);
+
+  /**
+   * Put a docked container back on `body`, clipped to the slot's visible rect
+   * now. With `pan`, the map pans by the slot move since the dock (whole px,
+   * as Leaflet does; the rest is kept): the point at the slot centre stays
+   * there. A move out of the window does not pan: the next presentation sets
+   * its own view.
+   */
+  const undock = (pan = true) => {
+    const at = docked;
+    if (!at || !container) return;
+    docked = null;
+    deps.dock(container, null);
+    if (!win) return;
+    const live = liveWindow(win);
+    win = live;
+    const box = deps.box(container);
+    winBox = box;
+    const vis = visibleRect(live);
+    setClip(vis, box);
+    syncHint(container, live, box);
+    map?.setLabelBounds({ left: vis.left - box.left, top: vis.top - box.top, width: vis.width, height: vis.height });
+    if (!pan) return;
+    // The slot centre in box px: at the dock (in the dock box), and now (on body).
+    const x = boxCenter(live.rect, box).x - boxCenter(at.rect, at.box).x + panRest.x;
+    const y = boxCenter(live.rect, box).y - boxCenter(at.rect, at.box).y + panRest.y;
+    const dx = Math.round(x);
+    const dy = Math.round(y);
+    panRest = { x: x - dx, y: y - dy };
+    if (dx || dy) map?.panBy(-dx, -dy);
+  };
+
   const leaveWindow = () => {
     if (current !== 'window') return;
+    undock(false);
     win = null;
     winBox = null;
     panRest = { x: 0, y: 0 };
@@ -531,6 +624,8 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
   /** Show the map through `w`. `recenter` false: keep the view (a tween step). */
   const presentWindow = (w: AtlasWindow, recenter = true) => {
     const { el, ctl } = ensure();
+    // The box is read on `body`; `prev` is the window where it is now.
+    undock();
     const prev = current === 'window' ? win : null;
     current = 'window';
     el.dataset.atlasOcean = 'window';
@@ -541,7 +636,9 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
     warmed = true;
     win = w;
     ctl.setWindowTap(() => win?.onTap?.());
-    const box = deps.box(el);
+    const dock = !!w.slot && !tweening;
+    // A box for the slot: the container goes there (box px are from its origin).
+    const box = dock ? dockBox(deps.box(el), w.rect) : deps.box(el);
     const prevBox = winBox;
     winBox = box;
     const vis = visibleRect(w);
@@ -575,6 +672,12 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
       panRest = { x: 0, y: 0 };
       ctl.frame(null, offset);
     }
+    // Into the slot: the box origin in slot px. The slot clips the map, not a clip-path.
+    if (dock && w.slot) {
+      setClip(null, box);
+      deps.dock(el, w.slot, { left: box.left - w.rect.left, top: box.top - w.rect.top, width: box.width, height: box.height });
+      docked = { rect: { left: w.rect.left, top: w.rect.top, width: w.rect.width, height: w.rect.height }, box };
+    }
   };
 
   const stopWarm = () => {
@@ -607,10 +710,21 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
       presentWindow(req);
       return;
     }
+    const fromWindow = current === 'window';
     leaveWindow();
     const p = req;
     current = p;
     if (container) container.dataset.atlasOcean = p;
+    // A window goes at once. Without the clip the whole map is on screen, and
+    // the `hidden` rule would slide it up over the page for 0.28s: the blink
+    // after each shut of a post's sheet (p-sheet-close-blink-dnq6l). The style
+    // is computed with no transition, then the transition comes back, so the
+    // next slide of a list page still runs.
+    if (fromWindow && p === 'hidden' && container) {
+      container.style.transition = 'none';
+      void container.offsetHeight;
+      container.style.transition = '';
+    }
     // A hidden map keeps its view: its box changes size, and the next show
     // must not find a centre that `maxBounds` moved (atlasLayerMap.ts::park).
     if (p === 'hidden') map?.park();
@@ -626,6 +740,8 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
   const animateTo = (req: AtlasPresentationRequest, ms = TWEEN_MS): Promise<void> => {
     clearHold();
     stopTween();
+    // The tween runs on `body`, from the slot's rect on screen now.
+    undock();
     const box = container ? deps.box(container) : null;
     const from = box ? shownRect(box) : null;
     const to = typeof req === 'object' ? visibleRect(req) : req === 'hidden' ? null : box;
@@ -760,6 +876,7 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
     animateTo,
 
     expand(target, ms = TWEEN_MS, holdMs = EXPAND_HOLD_MS) {
+      undock();
       const box = container && current === 'window' ? deps.box(container) : null;
       const done = box
         ? animateTo({ kind: 'window', rect: box, center: target.center }, ms)
@@ -780,6 +897,7 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
     collapse(slot, ms = TWEEN_MS) {
       dropExpand();
       stopTween();
+      undock();
       let frames = 0;
       return new Promise<void>((resolve) => {
         endTween = resolve;

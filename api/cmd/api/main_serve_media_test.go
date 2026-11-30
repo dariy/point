@@ -20,7 +20,7 @@ import (
 	"point-api/internal/repository"
 	"point-api/internal/services"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // testMediaSvc builds a MediaService backed by the test repo and temp storage,
@@ -97,8 +97,7 @@ func serveMediaRequest(t *testing.T, storagePath, indexHTMLContent string, repo 
 	req := httptest.NewRequest(http.MethodGet, "/"+year+"/"+month+"/"+filename, nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("year", "month", "filename")
-	c.SetParamValues(year, month, filename)
+	c.SetPathValues(echo.PathValues{{Name: "year", Value: year}, {Name: "month", Value: month}, {Name: "filename", Value: filename}})
 	if authenticated {
 		c.Set("user", struct{ ID int64 }{ID: 1})
 	}
@@ -184,6 +183,55 @@ func TestServeSimplifiedMedia_PrivateMedia_Authenticated(t *testing.T) {
 	rec := serveMediaRequest(t, storage, "", repo, "2024", "01", "private.jpg", true)
 	if rec.Code != http.StatusOK {
 		t.Errorf("expected 200 for private media (authenticated), got %d", rec.Code)
+	}
+}
+
+// ── Trash ──────────────────────────────────────────────────────────────────
+
+// A public file that goes to the trash is a 404 to a guest at once, and the
+// admin still gets its bytes (the trash view shows them), never cacheable.
+func TestServeSimplifiedMedia_TrashedMedia(t *testing.T) {
+	repo, storage := newMediaRepo(t)
+	createPublicMedia(t, repo, "2024", "01", "gone.jpg")
+	makeMediaFile(t, storage, "2024", "01", "gone.jpg")
+	ctx := context.Background()
+	m, err := repo.GetMediaByPath(ctx, "originals/2024/01/gone.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := testMediaSvc(t, repo, storage).DeleteMedia(ctx, m.ID); err != nil {
+		t.Fatalf("DeleteMedia: %v", err)
+	}
+
+	rec := serveMediaRequest(t, storage, "", repo, "2024", "01", "gone.jpg", false)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("guest: expected 404 for trashed media, got %d", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("guest: Cache-Control = %q, want no-store", cc)
+	}
+
+	rec = serveMediaRequest(t, storage, "", repo, "2024", "01", "gone.jpg", true)
+	if rec.Code != http.StatusOK {
+		t.Errorf("admin: expected 200 for trashed media, got %d", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, no-store" {
+		t.Errorf("admin: Cache-Control = %q, want private, no-store", cc)
+	}
+}
+
+// The route checks deleted_at itself: a trashed row that some later write
+// marked public is still a 404 to a guest.
+func TestServeSimplifiedMedia_TrashedMedia_PublicFlagIgnored(t *testing.T) {
+	repo, storage := newMediaRepo(t)
+	createPublicMedia(t, repo, "2024", "01", "flag.jpg")
+	makeMediaFile(t, storage, "2024", "01", "flag.jpg")
+	if _, err := repo.DB().Exec(`UPDATE media SET deleted_at = CURRENT_TIMESTAMP, is_public = 1 WHERE original_path = 'originals/2024/01/flag.jpg'`); err != nil {
+		t.Fatal(err)
+	}
+	rec := serveMediaRequest(t, storage, "", repo, "2024", "01", "flag.jpg", false)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("expected 404 for trashed media with is_public=1, got %d", rec.Code)
 	}
 }
 
@@ -291,8 +339,7 @@ func serveQueryRequest(t *testing.T, storagePath string, repo repository.Reposit
 	req := httptest.NewRequest(http.MethodGet, url, nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("year", "month", "filename")
-	c.SetParamValues(year, month, filename)
+	c.SetPathValues(echo.PathValues{{Name: "year", Value: year}, {Name: "month", Value: month}, {Name: "filename", Value: filename}})
 	c.Set("user", struct{ ID int64 }{ID: 1}) // authenticated
 	if err := handler(c); err != nil {
 		var he *echo.HTTPError
@@ -830,9 +877,7 @@ func TestServeSimplifiedMedia_S3Direct(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("year", "month", "filename")
-	c.SetParamValues(year, month, filename)
-
+	c.SetPathValues(echo.PathValues{{Name: "year", Value: year}, {Name: "month", Value: month}, {Name: "filename", Value: filename}})
 	err := handler(c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

@@ -191,6 +191,40 @@ LIMIT ? OFFSET ?;
 SELECT COUNT(*) FROM posts
 WHERE deleted_at IS NOT NULL;
 
+-- name: PurgeExpiredTrashedPosts :execrows
+-- The trash keeps a post for 30 days (services.TrashRetentionDays). deleted_at
+-- is set with CURRENT_TIMESTAMP, so datetime() compares like with like.
+DELETE FROM posts
+WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days');
+
+-- name: CreatePostRevision :one
+INSERT INTO post_revisions (post_id, kind, title, content, tags, css)
+VALUES (?, ?, ?, ?, ?, ?)
+RETURNING *;
+
+-- name: ListPostRevisions :many
+-- The history list. It leaves out the body and the CSS, which can be large;
+-- GetPostRevision reads one revision in full.
+SELECT id, post_id, kind, created_at, title
+FROM post_revisions
+WHERE post_id = ?
+ORDER BY id DESC;
+
+-- name: GetPostRevision :one
+SELECT * FROM post_revisions
+WHERE id = ? AND post_id = ?;
+
+-- name: PrunePostRevisions :execrows
+-- Keep the newest `keep` revisions of a post and every publish revision.
+DELETE FROM post_revisions
+WHERE post_revisions.post_id = sqlc.arg('post_id') AND post_revisions.kind != 'publish'
+AND post_revisions.id NOT IN (
+    SELECT newest.id FROM post_revisions AS newest
+    WHERE newest.post_id = sqlc.arg('post_id')
+    ORDER BY newest.id DESC
+    LIMIT sqlc.arg('keep')
+);
+
 -- name: SetPostPreviewToken :exec
 UPDATE posts
 SET preview_token = ?, preview_expires_at = ?
@@ -360,26 +394,54 @@ SELECT * FROM media
 WHERE id = ? LIMIT 1;
 
 -- name: GetMediaByChecksum :one
+-- checksum is not unique: "Upload again" keeps a second copy. A live row
+-- wins over a trashed one, then the oldest.
 SELECT * FROM media
-WHERE checksum = ? LIMIT 1;
+WHERE checksum = ?
+ORDER BY (deleted_at IS NOT NULL), id
+LIMIT 1;
 
 -- name: ListMedia :many
 SELECT * FROM media
 WHERE (CASE WHEN sqlc.arg('type_filter') THEN file_type = sqlc.arg('file_type') ELSE 1=1 END)
+AND deleted_at IS NULL
 ORDER BY uploaded_at DESC
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
 -- name: CountMedia :one
 SELECT COUNT(*) FROM media
-WHERE (CASE WHEN sqlc.arg('type_filter') THEN file_type = sqlc.arg('file_type') ELSE 1=1 END);
+WHERE (CASE WHEN sqlc.arg('type_filter') THEN file_type = sqlc.arg('file_type') ELSE 1=1 END)
+AND deleted_at IS NULL;
 
 -- name: CreateMedia :one
 INSERT INTO media (
-    filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, checksum, alt_text, caption, metadata, original_metadata, uploaded_at
+    filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, checksum, alt_text, caption, metadata, original_metadata, uploaded_at, phash
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 RETURNING *;
+
+-- name: SetMediaPhash :exec
+UPDATE media SET phash = ? WHERE id = ?;
+
+-- name: ListMediaPhashes :many
+-- The perceptual hash of each live image. services.PossibleDuplicates
+-- compares the hashes in Go: SQLite has no popcount.
+SELECT id, phash FROM media
+WHERE phash IS NOT NULL AND deleted_at IS NULL
+ORDER BY id;
+
+-- name: ListLiveMediaByIDs :many
+SELECT * FROM media
+WHERE id IN (sqlc.slice('ids')) AND deleted_at IS NULL;
+
+-- name: ListImagesWithoutPhash :many
+-- One batch of the perceptual hash backfill job. It includes trashed images,
+-- because a restore brings them back.
+SELECT id, original_path, mime_type FROM media
+WHERE file_type = 'image' AND phash IS NULL AND id > sqlc.arg('after_id')
+ORDER BY id
+LIMIT sqlc.arg('limit');
 
 -- name: UpdateMedia :one
 UPDATE media
@@ -411,8 +473,24 @@ SELECT SUM(file_size) FROM media;
 
 -- name: GetMediaByPostID :many
 SELECT * FROM media
-WHERE post_id = ?
+WHERE post_id = ? AND deleted_at IS NULL
 ORDER BY uploaded_at ASC;
+
+-- name: ListTrashedMedia :many
+SELECT * FROM media
+WHERE deleted_at IS NOT NULL
+ORDER BY deleted_at DESC, id DESC
+LIMIT ? OFFSET ?;
+
+-- name: CountTrashedMedia :one
+SELECT COUNT(*) FROM media
+WHERE deleted_at IS NOT NULL;
+
+-- name: ListExpiredTrashedMediaIDs :many
+-- The trash keeps a media file for 30 days (services.TrashRetentionDays).
+SELECT id FROM media
+WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days')
+ORDER BY id;
 
 -- SECRETS
 

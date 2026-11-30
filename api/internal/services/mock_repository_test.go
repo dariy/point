@@ -121,6 +121,16 @@ type mockRepository struct {
 	MockReplaceMediaOriginal                 func(ctx context.Context, id int64, filename, originalPath, mimeType string, fileSize int64) error
 	MockGetMediaByIDs                        func(ctx context.Context, ids []int64) ([]models.Medium, error)
 	MockDeleteMediaByIDs                     func(ctx context.Context, ids []int64) error
+	MockTrashMediaByIDs                      func(ctx context.Context, ids []int64) (int64, error)
+	MockRestoreMediaByIDs                    func(ctx context.Context, ids []int64) (int64, error)
+	MockListTrashedMedia                     func(ctx context.Context, arg models.ListTrashedMediaParams) ([]models.Medium, error)
+	MockCountTrashedMedia                    func(ctx context.Context) (int64, error)
+	MockListExpiredTrashedMediaIDs           func(ctx context.Context) ([]int64, error)
+	MockPurgeExpiredTrashedPosts             func(ctx context.Context) (int64, error)
+	MockCreatePostRevision                   func(ctx context.Context, arg models.CreatePostRevisionParams) (models.PostRevision, error)
+	MockListPostRevisions                    func(ctx context.Context, postID int64) ([]models.ListPostRevisionsRow, error)
+	MockGetPostRevision                      func(ctx context.Context, arg models.GetPostRevisionParams) (models.PostRevision, error)
+	MockPrunePostRevisions                   func(ctx context.Context, arg models.PrunePostRevisionsParams) (int64, error)
 	MockListOrphanedMediaByPage              func(ctx context.Context, limit, offset int64) ([]models.Medium, int64, error)
 	MockListMediaFolders                     func(ctx context.Context, fileType string) ([]repository.MediaFolder, error)
 	MockListMediaFiltered                    func(ctx context.Context, fileType, folder string, limit, offset int64) ([]models.Medium, error)
@@ -914,6 +924,76 @@ func (m *mockRepository) DeleteMediaByIDs(ctx context.Context, ids []int64) erro
 	return fmt.Errorf("DeleteMediaByIDs not implemented")
 }
 
+func (m *mockRepository) TrashMediaByIDs(ctx context.Context, ids []int64) (int64, error) {
+	if m.MockTrashMediaByIDs != nil {
+		return m.MockTrashMediaByIDs(ctx, ids)
+	}
+	return 0, fmt.Errorf("TrashMediaByIDs not implemented")
+}
+
+func (m *mockRepository) RestoreMediaByIDs(ctx context.Context, ids []int64) (int64, error) {
+	if m.MockRestoreMediaByIDs != nil {
+		return m.MockRestoreMediaByIDs(ctx, ids)
+	}
+	return 0, fmt.Errorf("RestoreMediaByIDs not implemented")
+}
+
+func (m *mockRepository) ListTrashedMedia(ctx context.Context, arg models.ListTrashedMediaParams) ([]models.Medium, error) {
+	if m.MockListTrashedMedia != nil {
+		return m.MockListTrashedMedia(ctx, arg)
+	}
+	return nil, fmt.Errorf("ListTrashedMedia not implemented")
+}
+
+func (m *mockRepository) CountTrashedMedia(ctx context.Context) (int64, error) {
+	if m.MockCountTrashedMedia != nil {
+		return m.MockCountTrashedMedia(ctx)
+	}
+	return 0, fmt.Errorf("CountTrashedMedia not implemented")
+}
+
+func (m *mockRepository) ListExpiredTrashedMediaIDs(ctx context.Context) ([]int64, error) {
+	if m.MockListExpiredTrashedMediaIDs != nil {
+		return m.MockListExpiredTrashedMediaIDs(ctx)
+	}
+	return nil, fmt.Errorf("ListExpiredTrashedMediaIDs not implemented")
+}
+
+func (m *mockRepository) PurgeExpiredTrashedPosts(ctx context.Context) (int64, error) {
+	if m.MockPurgeExpiredTrashedPosts != nil {
+		return m.MockPurgeExpiredTrashedPosts(ctx)
+	}
+	return 0, fmt.Errorf("PurgeExpiredTrashedPosts not implemented")
+}
+
+func (m *mockRepository) CreatePostRevision(ctx context.Context, arg models.CreatePostRevisionParams) (models.PostRevision, error) {
+	if m.MockCreatePostRevision != nil {
+		return m.MockCreatePostRevision(ctx, arg)
+	}
+	return models.PostRevision{}, fmt.Errorf("CreatePostRevision not implemented")
+}
+
+func (m *mockRepository) ListPostRevisions(ctx context.Context, postID int64) ([]models.ListPostRevisionsRow, error) {
+	if m.MockListPostRevisions != nil {
+		return m.MockListPostRevisions(ctx, postID)
+	}
+	return nil, fmt.Errorf("ListPostRevisions not implemented")
+}
+
+func (m *mockRepository) GetPostRevision(ctx context.Context, arg models.GetPostRevisionParams) (models.PostRevision, error) {
+	if m.MockGetPostRevision != nil {
+		return m.MockGetPostRevision(ctx, arg)
+	}
+	return models.PostRevision{}, fmt.Errorf("GetPostRevision not implemented")
+}
+
+func (m *mockRepository) PrunePostRevisions(ctx context.Context, arg models.PrunePostRevisionsParams) (int64, error) {
+	if m.MockPrunePostRevisions != nil {
+		return m.MockPrunePostRevisions(ctx, arg)
+	}
+	return 0, fmt.Errorf("PrunePostRevisions not implemented")
+}
+
 func (m *mockRepository) ListOrphanedMediaByPage(ctx context.Context, limit, offset int64) ([]models.Medium, int64, error) {
 	if m.MockListOrphanedMediaByPage != nil {
 		return m.MockListOrphanedMediaByPage(ctx, limit, offset)
@@ -1210,6 +1290,18 @@ func (m *mockRepository) BackupDB(ctx context.Context, destPath string) error {
 	return fmt.Errorf("BackupDB not implemented")
 }
 
+func (m *mockRepository) CountContentRows(ctx context.Context) (int64, int64, error) {
+	return 0, 0, fmt.Errorf("CountContentRows not implemented")
+}
+
+func (m *mockRepository) SetPostTimestamps(ctx context.Context, id int64, createdAt, updatedAt time.Time, publishedAt sql.NullTime) error {
+	return fmt.Errorf("SetPostTimestamps not implemented")
+}
+
+func (m *mockRepository) SetImportedMediaFields(ctx context.Context, id int64, postID sql.NullInt64, uploadedAt time.Time, metadata, originalMetadata sql.NullString) error {
+	return fmt.Errorf("SetImportedMediaFields not implemented")
+}
+
 func (m *mockRepository) SearchTags(ctx context.Context, query string, limit int) ([]models.Tag, error) {
 	if m.MockSearchTags != nil {
 		return m.MockSearchTags(ctx, query, limit)
@@ -1436,4 +1528,20 @@ func (m *mockRepository) DeleteDoneJobsBefore(ctx context.Context, before time.T
 
 func (m *mockRepository) DeleteFailedJobs(ctx context.Context) (int64, error) {
 	return 0, fmt.Errorf("DeleteFailedJobs not implemented")
+}
+
+func (m *mockRepository) SetMediaPhash(ctx context.Context, arg models.SetMediaPhashParams) error {
+	return fmt.Errorf("SetMediaPhash not implemented")
+}
+
+func (m *mockRepository) ListMediaPhashes(ctx context.Context) ([]models.ListMediaPhashesRow, error) {
+	return nil, fmt.Errorf("ListMediaPhashes not implemented")
+}
+
+func (m *mockRepository) ListImagesWithoutPhash(ctx context.Context, arg models.ListImagesWithoutPhashParams) ([]models.ListImagesWithoutPhashRow, error) {
+	return nil, fmt.Errorf("ListImagesWithoutPhash not implemented")
+}
+
+func (m *mockRepository) ListLiveMediaByIDs(ctx context.Context, ids []int64) ([]models.Medium, error) {
+	return nil, fmt.Errorf("ListLiveMediaByIDs not implemented")
 }

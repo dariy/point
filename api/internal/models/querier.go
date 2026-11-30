@@ -18,11 +18,13 @@ type Querier interface {
 	ClearTagRelationships(ctx context.Context, arg ClearTagRelationshipsParams) error
 	CountMedia(ctx context.Context, arg CountMediaParams) (int64, error)
 	CountPostsByTag(ctx context.Context, arg CountPostsByTagParams) (int64, error)
+	CountTrashedMedia(ctx context.Context) (int64, error)
 	CountTrashedPosts(ctx context.Context) (int64, error)
 	// API KEYS
 	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (ApiKey, error)
 	CreateMedia(ctx context.Context, arg CreateMediaParams) (Medium, error)
 	CreatePost(ctx context.Context, arg CreatePostParams) (Post, error)
+	CreatePostRevision(ctx context.Context, arg CreatePostRevisionParams) (PostRevision, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateTag(ctx context.Context, arg CreateTagParams) (Tag, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
@@ -38,12 +40,15 @@ type Querier interface {
 	GetFirstUser(ctx context.Context) (User, error)
 	// MEDIA
 	GetMedia(ctx context.Context, id int64) (Medium, error)
+	// checksum is not unique: "Upload again" keeps a second copy. A live row
+	// wins over a trashed one, then the oldest.
 	GetMediaByChecksum(ctx context.Context, checksum string) (Medium, error)
 	GetMediaByPostID(ctx context.Context, postID sql.NullInt64) ([]Medium, error)
 	// POSTS
 	GetPost(ctx context.Context, id int64) (Post, error)
 	GetPostAnalytics(ctx context.Context) (GetPostAnalyticsRow, error)
 	GetPostBySlug(ctx context.Context, slug string) (Post, error)
+	GetPostRevision(ctx context.Context, arg GetPostRevisionParams) (PostRevision, error)
 	GetPostsByTag(ctx context.Context, arg GetPostsByTagParams) ([]Post, error)
 	// SECRETS
 	GetSecret(ctx context.Context, key string) (BlogSecret, error)
@@ -64,18 +69,37 @@ type Querier interface {
 	GetUserSessions(ctx context.Context, userID int64) ([]Session, error)
 	IncrementPostViewCount(ctx context.Context, id int64) error
 	ListAPIKeysByUser(ctx context.Context, userID int64) ([]ApiKey, error)
+	// The trash keeps a media file for 30 days (services.TrashRetentionDays).
+	ListExpiredTrashedMediaIDs(ctx context.Context) ([]int64, error)
+	// One batch of the perceptual hash backfill job. It includes trashed images,
+	// because a restore brings them back.
+	ListImagesWithoutPhash(ctx context.Context, arg ListImagesWithoutPhashParams) ([]ListImagesWithoutPhashRow, error)
+	ListLiveMediaByIDs(ctx context.Context, ids []int64) ([]Medium, error)
 	ListMedia(ctx context.Context, arg ListMediaParams) ([]Medium, error)
+	// The perceptual hash of each live image. services.PossibleDuplicates
+	// compares the hashes in Go: SQLite has no popcount.
+	ListMediaPhashes(ctx context.Context) ([]ListMediaPhashesRow, error)
+	// The history list. It leaves out the body and the CSS, which can be large;
+	// GetPostRevision reads one revision in full.
+	ListPostRevisions(ctx context.Context, postID int64) ([]ListPostRevisionsRow, error)
 	ListSettings(ctx context.Context) ([]BlogSetting, error)
 	ListTags(ctx context.Context, includeEmptyFilter interface{}) ([]Tag, error)
+	ListTrashedMedia(ctx context.Context, arg ListTrashedMediaParams) ([]Medium, error)
 	ListTrashedPosts(ctx context.Context, arg ListTrashedPostsParams) ([]Post, error)
 	MergePostTags(ctx context.Context, arg MergePostTagsParams) error
 	MergeTagChildren(ctx context.Context, arg MergeTagChildrenParams) error
 	MergeTagParents(ctx context.Context, arg MergeTagParentsParams) error
+	// Keep the newest `keep` revisions of a post and every publish revision.
+	PrunePostRevisions(ctx context.Context, arg PrunePostRevisionsParams) (int64, error)
 	PublishPost(ctx context.Context, id int64) (Post, error)
+	// The trash keeps a post for 30 days (services.TrashRetentionDays). deleted_at
+	// is set with CURRENT_TIMESTAMP, so datetime() compares like with like.
+	PurgeExpiredTrashedPosts(ctx context.Context) (int64, error)
 	RemoveTagFromPost(ctx context.Context, arg RemoveTagFromPostParams) error
 	RemoveTagRelationship(ctx context.Context, arg RemoveTagRelationshipParams) error
 	RestorePost(ctx context.Context, arg RestorePostParams) error
 	RevokeAPIKey(ctx context.Context, arg RevokeAPIKeyParams) error
+	SetMediaPhash(ctx context.Context, arg SetMediaPhashParams) error
 	SetPostPreviewToken(ctx context.Context, arg SetPostPreviewTokenParams) error
 	SoftDeletePost(ctx context.Context, arg SoftDeletePostParams) error
 	TouchAPIKeyLastUsed(ctx context.Context, id int64) error

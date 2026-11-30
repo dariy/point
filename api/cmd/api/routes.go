@@ -28,8 +28,8 @@ import (
 	"point-api/internal/plugins"
 	"point-api/internal/repository"
 
-	"github.com/labstack/echo/v4"
-	"github.com/labstack/echo/v4/middleware"
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 	"golang.org/x/time/rate"
 )
 
@@ -39,7 +39,7 @@ import (
 // container health checks and uptime monitors hit it before the install is
 // configured, and publicLimiter skips it by path (see main.go).
 func registerHealthRoutes(e *echo.Echo, cfg config.Config) {
-	e.GET("/health", func(c echo.Context) error {
+	e.GET("/health", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{
 			"status":  "ok",
 			"version": cfg.AppVersion,
@@ -77,11 +77,11 @@ func registerSetupRoutes(e *echo.Echo, h *api.SetupHandler) {
 // independent bucket for the same secret.
 func newCredentialLimiter(reg *metrics.Registry) echo.MiddlewareFunc {
 	return middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
-		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
-			Rate:      rate.Every(6 * time.Second),
+		Store: api.QuietRateStore(middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
+			Rate:      float64(rate.Every(6 * time.Second)),
 			Burst:     10,
 			ExpiresIn: 10 * time.Minute,
-		}),
+		})),
 		DenyHandler: countRateLimited(reg, metrics.LimiterCredential),
 	})
 }
@@ -140,6 +140,9 @@ func registerPostRoutes(e *echo.Echo, h *api.PostHandler, svcs *AppServices) {
 	postsGroup.GET("/:id/navigation", h.GetPostNavigation, api.OptionalAuthMiddleware(svcs.Auth, svcs.ApiKey), visibilityCache)
 	postsGroup.POST("/:id/publish", h.PublishPost, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	postsGroup.POST("/:id/withdraw", h.WithdrawPost, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	postsGroup.GET("/:id/revisions", h.ListPostRevisions, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	postsGroup.GET("/:id/revisions/:rev", h.GetPostRevision, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	postsGroup.POST("/:id/revisions/:rev/restore", h.RestorePostRevision, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	postsGroup.GET("/preview/:token", h.GetPostByPreviewToken)
 	postsGroup.POST("/:id/preview", h.GeneratePreviewLink, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	postsGroup.POST("/:id/instagram/publish", h.PublishToInstagram, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
@@ -180,7 +183,11 @@ func registerMediaRoutes(e *echo.Echo, h *api.MediaHandler, svcs *AppServices) {
 	mediaGroup.GET("/orphaned", h.ListOrphanedMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	mediaGroup.DELETE("/orphaned", h.DeleteOrphanedMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	mediaGroup.POST("/bulk-delete", h.BulkDeleteMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	mediaGroup.POST("/bulk-restore", h.BulkRestoreMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	mediaGroup.GET("/trash", h.ListTrashedMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	mediaGroup.GET("/duplicates", h.ListPossibleDuplicates, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	mediaGroup.POST("/thumbnails/rebuild", h.RebuildThumbnails, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	mediaGroup.POST("/derivatives/rebuild", h.RebuildDerivatives, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	mediaGroup.GET("/:id", h.GetMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	mediaGroup.PUT("/:id", h.UpdateMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	mediaGroup.PATCH("/:id", h.UpdateMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
@@ -191,6 +198,8 @@ func registerMediaRoutes(e *echo.Echo, h *api.MediaHandler, svcs *AppServices) {
 	mediaGroup.PUT("/:id/exif", h.UpdateEXIF, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	mediaGroup.POST("/:id/revert-exif", h.RevertEXIF, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	mediaGroup.DELETE("/:id", h.DeleteMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	mediaGroup.POST("/:id/restore", h.RestoreMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	mediaGroup.DELETE("/:id/permanent", h.PermanentlyDeleteMedia, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 }
 
 func registerSettingsRoutes(e *echo.Echo, h *api.SettingsHandler, svcs *AppServices, setupComplete func(context.Context) bool) {
@@ -239,6 +248,8 @@ func registerSystemRoutes(e *echo.Echo, h *api.SystemHandler, svcs *AppServices)
 	systemGroup := e.Group("/api/system")
 	systemGroup.GET("/stats", h.GetStats, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	systemGroup.GET("/health", h.GetHealth, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	systemGroup.GET("/health/checks", h.GetHealthChecks, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
+	systemGroup.POST("/health/checks", h.RefreshHealthChecks, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	systemGroup.GET("/jobs", h.ListJobs, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	systemGroup.POST("/jobs/:id/retry", h.RetryJob, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	systemGroup.POST("/jobs/clear-failed", h.ClearFailedJobs, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
@@ -251,11 +262,21 @@ func registerSystemRoutes(e *echo.Echo, h *api.SystemHandler, svcs *AppServices)
 	systemGroup.GET("/audit/post-links", h.AuditPostLinks, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
 	systemGroup.POST("/backup", h.CreateBackup, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
 	systemGroup.GET("/backups", h.ListBackups, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
+	systemGroup.GET("/backups/restore-check", h.GetRestoreCheck, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
+	systemGroup.POST("/backups/restore-check", h.StartRestoreCheck, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
 	systemGroup.POST("/backups/:filename/restore", h.RestoreBackup, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.SessionOnlyMiddleware, api.RequirePlugin(svcs.Settings, "backups"))
 	systemGroup.DELETE("/backups/:filename", h.DeleteBackup, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
 	// Move out: re-enter password to authorize, then a one-time-token GET streams the archive.
 	systemGroup.POST("/backups/:filename/authorize-download", h.AuthorizeBackupDownload, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.SessionOnlyMiddleware, api.RequirePlugin(svcs.Settings, "backups"))
 	systemGroup.GET("/backups/:filename/download", h.DownloadBackup, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
+	// Portable export (NF-13): posts as Markdown, originals and media sidecars in one archive.
+	systemGroup.GET("/export", h.GetExport, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
+	systemGroup.POST("/export", h.StartExport, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
+	systemGroup.POST("/export/:filename/authorize-download", h.AuthorizeExportDownload, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.SessionOnlyMiddleware, api.RequirePlugin(svcs.Settings, "backups"))
+	systemGroup.GET("/export/:filename/download", h.DownloadExport, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
+	// Portable import: upload an export archive (password in X-Confirm-Password) into an empty site.
+	systemGroup.GET("/import", h.GetImport, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.RequirePlugin(svcs.Settings, "backups"))
+	systemGroup.POST("/import", h.StartImport, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.SessionOnlyMiddleware, api.RequirePlugin(svcs.Settings, "backups"))
 	// Move in: upload a local archive (password in X-Confirm-Password header) to overwrite everything.
 	systemGroup.POST("/backups/upload", h.UploadBackupArchive, api.AuthMiddleware(svcs.Auth, svcs.ApiKey), api.SessionOnlyMiddleware, api.RequirePlugin(svcs.Settings, "backups"))
 	systemGroup.GET("/offline/stats", h.GetOfflineStats, api.AuthMiddleware(svcs.Auth, svcs.ApiKey))
@@ -356,11 +377,11 @@ func registerPageRoutes(e *echo.Echo, h *api.PagesHandler, svcs *AppServices) {
 	// load. ~1/s sustained, 20 burst — well above what rendering the graph page
 	// needs, far below what makes it a cheap way to pin a CPU.
 	graphLimiter := middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
-		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
-			Rate:      rate.Every(time.Second),
+		Store: api.QuietRateStore(middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
+			Rate:      float64(rate.Every(time.Second)),
 			Burst:     20,
 			ExpiresIn: 3 * time.Minute,
-		}),
+		})),
 	})
 
 	// visibilityCache is group-level: every route here is an OptionalAuth public
@@ -438,7 +459,7 @@ func registerStaticRoutes(e *echo.Echo, svcs *AppServices, fe frontendAssets) {
 		// Registered before the broad /assets/js static route so the more
 		// specific prefix wins. Chunks live under <jsDir>/p/.
 		pluginChunkDir := filepath.Join(fe.JSDir, "p")
-		e.GET("/assets/js/p/*", func(c echo.Context) error {
+		e.GET("/assets/js/p/*", func(c *echo.Context) error {
 			name := filepath.Base(filepath.Clean("/" + c.Param("*")))
 			if name == "." || name == "/" || name == "" {
 				return echo.NewHTTPError(http.StatusNotFound, "not found")
@@ -457,7 +478,7 @@ func registerStaticRoutes(e *echo.Echo, svcs *AppServices, fe frontendAssets) {
 					return echo.NewHTTPError(http.StatusNotFound, "not found")
 				}
 			}
-			return c.File(filepath.Join(pluginChunkDir, name))
+			return api.ServeFile(c, filepath.Join(pluginChunkDir, name))
 		})
 		e.Static("/assets/js", fe.JSDir)
 	}
@@ -475,14 +496,14 @@ func registerStaticRoutes(e *echo.Echo, svcs *AppServices, fe frontendAssets) {
 func registerPWARoutes(e *echo.Echo, cfg config.Config) {
 	manifestPath := filepath.Join(cfg.FrontendDir, "manifest.webmanifest")
 	if fi, err := os.Stat(manifestPath); err == nil && !fi.IsDir() {
-		e.GET("/manifest.webmanifest", func(c echo.Context) error {
+		e.GET("/manifest.webmanifest", func(c *echo.Context) error {
 			c.Response().Header().Set("Content-Type", "application/manifest+json")
 			// One image can serve several sites, so the installed-app name comes
 			// from the host the manifest was fetched from rather than the file's
 			// placeholder name.
 			raw, err := os.ReadFile(manifestPath)
 			if err != nil {
-				return c.File(manifestPath)
+				return api.ServeFile(c, manifestPath)
 			}
 			var m map[string]any
 			if err := json.Unmarshal(raw, &m); err != nil {
@@ -501,14 +522,14 @@ func registerPWARoutes(e *echo.Echo, cfg config.Config) {
 	}
 	swPath := filepath.Join(cfg.FrontendDir, "sw.js")
 	if fi, err := os.Stat(swPath); err == nil && !fi.IsDir() {
-		e.GET("/sw.js", func(c echo.Context) error {
+		e.GET("/sw.js", func(c *echo.Context) error {
 			c.Response().Header().Set("Cache-Control", "no-cache")
 			// Stamp the build version into the SW's cache name (CACHE_VERSION
 			// in sw.js) so each deploy retires the previous shell cache; the
 			// byte change is also what triggers the browser's SW update.
 			b, err := os.ReadFile(swPath)
 			if err != nil {
-				return c.File(swPath)
+				return api.ServeFile(c, swPath)
 			}
 			js := strings.ReplaceAll(string(b), "__BUILD_VERSION__", cfg.AppVersion)
 			return c.Blob(http.StatusOK, "text/javascript; charset=utf-8", []byte(js))
@@ -519,7 +540,7 @@ func registerPWARoutes(e *echo.Echo, cfg config.Config) {
 // registerSPAFallback serves the single-page app shell for every path no route
 // above claimed. MUST be registered last — it matches everything.
 func registerSPAFallback(e *echo.Echo, svcs *AppServices, fe frontendAssets, setupComplete func(context.Context) bool) {
-	e.GET("/*", func(c echo.Context) error {
+	e.GET("/*", func(c *echo.Context) error {
 		assets := fe.Assets.forShell()
 		if assets.Shell != "" {
 			path := c.Request().URL.Path

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"runtime/debug"
@@ -28,6 +29,9 @@ type SchedulerService struct {
 	metrics *metrics.Registry
 	// jobs is the durable job store. Nil skips the daily prune.
 	jobs *JobService
+	// siteHealth is refreshed daily so the dashboard reads a recent report.
+	// Nil skips the task.
+	siteHealth *SiteHealth
 }
 
 func NewSchedulerService(authService *AuthService, postService *PostService, systemService *SystemService, mediaService *MediaService, settingsService *SettingsService, instagramService *InstagramService) *SchedulerService {
@@ -59,6 +63,13 @@ func (s *SchedulerService) WithMetrics(m *metrics.Registry) *SchedulerService {
 // WithJobs attaches the job store so the daily task prunes old done jobs.
 func (s *SchedulerService) WithJobs(j *JobService) *SchedulerService {
 	s.jobs = j
+	return s
+}
+
+// WithSiteHealth attaches the site health checks so a daily task refreshes
+// their cached report.
+func (s *SchedulerService) WithSiteHealth(h *SiteHealth) *SchedulerService {
+	s.siteHealth = h
 	return s
 }
 
@@ -105,10 +116,20 @@ func (s *SchedulerService) Start(ctx context.Context) {
 		go s.runDaily(ctx, "job prune", 5, s.pruneJobs)
 	}
 
+	// Daily task: remove posts and media that have been in the trash for
+	// more than TrashRetentionDays (at 2 AM, before the backup).
+	go s.runDaily(ctx, "trash purge", 2, s.purgeTrash)
+
+	// Daily task: site health checks (at 6 AM, after the backup and the
+	// restore check, so the report shows their result).
+	if s.siteHealth != nil {
+		go s.runDaily(ctx, "site health checks", 6, s.siteHealth.RunScheduled)
+	}
+
 	// Daily task: Backups (checked at 3 AM). The cadence (backup_interval_days)
 	// and retention (backup_keep) are admin settings; the check runs daily but
 	// only creates a backup when one is due, then prunes old ones. BACKUP_MANAGED
-// overrides the toggle and puts a floor under retention.
+	// overrides the toggle and puts a floor under retention.
 	go s.runDaily(ctx, "daily backup", 3, func(ctx context.Context) error {
 		enabled, _ := s.settingsService.GetSetting(ctx, "enable_backup", "true")
 		if !s.systemService.BackupEnabled(enabled) {
@@ -117,10 +138,20 @@ func (s *SchedulerService) Start(ctx context.Context) {
 		if !s.systemService.BackupDue(s.settingInt(ctx, "backup_interval_days", 1)) {
 			return nil
 		}
-		if _, _, err := s.systemService.CreateBackup(ctx); err != nil {
+		name, _, err := s.systemService.CreateBackup(ctx)
+		if err != nil {
 			return err
 		}
-		_, err := s.systemService.RotateBackups(s.systemService.BackupKeep(s.settingInt(ctx, "backup_keep", 7)))
+		_, err = s.systemService.RotateBackups(s.systemService.BackupKeep(s.settingInt(ctx, "backup_keep", 7)))
+		// Once a week, restore the new backup into a temporary directory and
+		// compare it with its manifest. VerifyBackup records the outcome in
+		// the health registry itself, so a failed check does not mark the
+		// backup task as failed.
+		if s.systemService.RestoreCheckDue(RestoreCheckIntervalDays) {
+			if _, cerr := s.systemService.VerifyBackup(ctx, name); cerr != nil {
+				slog.Warn("restore check did not run", "backup", name, "err", cerr)
+			}
+		}
 		return err
 	})
 }
@@ -135,6 +166,30 @@ func (s *SchedulerService) pruneJobs(ctx context.Context) error {
 		slog.Info("scheduler: pruned done jobs", "count", n)
 	}
 	return nil
+}
+
+// purgeTrash removes the expired posts and media of the trash and logs how
+// many. A failure on the posts does not stop the media purge.
+func (s *SchedulerService) purgeTrash(ctx context.Context) error {
+	var errs []error
+	if s.postService != nil {
+		n, err := s.postService.PurgeExpiredTrash(ctx)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("trash purge: posts: %w", err))
+		} else if n > 0 {
+			slog.Info("scheduler: purged trashed posts", "count", n)
+		}
+	}
+	if s.mediaService != nil {
+		n, err := s.mediaService.PurgeExpiredTrash(ctx)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("trash purge: media: %w", err))
+		}
+		if n > 0 {
+			slog.Info("scheduler: purged trashed media", "count", n)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // purgeOrientedVariants runs MediaService.PurgeOrientedVariants and logs the

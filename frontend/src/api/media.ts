@@ -31,8 +31,12 @@ export interface Media {
   /** As captured at upload. */
   original_metadata: Record<string, any> | null;
   is_public: boolean;
+  /** When the file went to the trash; null on a live file. */
+  deleted_at?: string | null;
   /** Admin responses only: set on an HEVC video that this install cannot convert. */
   hevc_note?: boolean;
+  /** listPossibleDuplicates only: the index of the item's group on the page. */
+  duplicate_group?: number;
 }
 
 /**
@@ -97,6 +101,25 @@ export function getMedia(id: number): Promise<Media> {
 }
 
 /**
+ * What the server does when the library already has a file with the same
+ * SHA-256. 'existing' (also the default when none is sent) returns a live
+ * match, and stores a new row when the only match is in the trash (no silent
+ * restore); 'ask' answers 409 with the
+ * existing media and changes nothing; 'new' stores a second copy.
+ */
+export type OnDuplicate = 'ask' | 'new' | 'existing';
+
+/**
+ * The existing media of an `on_duplicate: 'ask'` 409, or null for any other
+ * error.
+ */
+export function duplicateOf(err: unknown): Media | null {
+  const e = err as { status?: number, body?: { code?: string, existing?: Media } } | null;
+  if (e?.status !== 409 || e.body?.code !== 'duplicate' || !e.body.existing) return null;
+  return e.body.existing;
+}
+
+/**
  * Upload a single file.
  *
  * A video is accompanied by a poster frame captured here in the browser — the
@@ -106,12 +129,14 @@ export function getMedia(id: number): Promise<Media> {
 export async function uploadMedia(
   file: File,
   meta: { alt_text?: string, caption?: string, post_id?: number } = {},
+  onDuplicate?: OnDuplicate,
 ): Promise<Media> {
   const form = new FormData();
   form.append('file', file);
   if (meta.alt_text) form.append('alt_text', meta.alt_text);
   if (meta.caption)  form.append('caption', meta.caption);
   if (meta.post_id)  form.append('post_id', String(meta.post_id));
+  if (onDuplicate)   form.append('on_duplicate', onDuplicate);
 
   if (isVideoFile(file)) {
     const poster = await captureVideoPoster(file);
@@ -134,19 +159,25 @@ export function setVideoPoster(id: number, poster: Blob): Promise<Media> {
   return api.upload(`/api/media/${id}/poster`, form);
 }
 
-/** Upload multiple files. */
+/**
+ * Upload multiple files. With `onDuplicate: 'ask'` the exact matches come
+ * back in `duplicates`, not in `uploaded` or `failed`.
+ */
 export function uploadMultiple(
   files: File[],
   postId?: number,
+  onDuplicate?: OnDuplicate,
 ): Promise<{
   uploaded: Media[];
   failed: Array<{ filename: string, error: string }>;
+  duplicates: Array<{ filename: string, existing: Media }>;
   total_uploaded: number;
   total_failed: number;
 }> {
   const form = new FormData();
   files.forEach((f) => form.append('files', f));
   if (postId) form.append('post_id', String(postId));
+  if (onDuplicate) form.append('on_duplicate', onDuplicate);
   return api.upload('/api/media/upload/multiple', form);
 }
 
@@ -169,9 +200,48 @@ export function renameMedia(id: number, newFilename: string): Promise<Media> {
   return api.post(`/api/media/${id}/rename`, { new_filename: newFilename });
 }
 
-/** Delete a media item. */
+/** Move a media item to the trash. The file stays on disk until "Delete now". */
 export function deleteMedia(id: number): Promise<null> {
   return api.delete(`/api/media/${id}`);
+}
+
+/** Move media items to the trash in one request. */
+export function bulkDeleteMedia(ids: number[]): Promise<{ deleted: number, message: string }> {
+  return api.post('/api/media/bulk-delete', { ids });
+}
+
+/** List the media trash, newest first. Same envelope as listMedia. */
+export function listTrashedMedia(params: { page?: number; per_page?: number } = {}): Promise<{
+  media: Media[], total: number, page: number, per_page: number, pages: number,
+}> {
+  return api.get('/api/media/trash', params);
+}
+
+/**
+ * List the possible duplicates: groups of live images whose perceptual hashes
+ * are near (the same picture at another size or in another format). `media` is
+ * flat, in group order, and each item has `duplicate_group`. A page holds
+ * whole groups, so it can hold fewer than `per_page` items.
+ */
+export function listPossibleDuplicates(params: { page?: number; per_page?: number } = {}): Promise<{
+  media: Media[], total: number, groups: number, page: number, per_page: number, pages: number,
+}> {
+  return api.get('/api/media/duplicates', params);
+}
+
+/** Take a media item out of the trash. The server calculates its visibility again. */
+export function restoreMedia(id: number): Promise<null> {
+  return api.post(`/api/media/${id}/restore`);
+}
+
+/** Take media items out of the trash in one request. */
+export function bulkRestoreMedia(ids: number[]): Promise<{ restored: number, message: string }> {
+  return api.post('/api/media/bulk-restore', { ids });
+}
+
+/** Remove a trashed media item and its files now. The server refuses a live file (409). */
+export function permanentlyDeleteMedia(id: number): Promise<null> {
+  return api.delete(`/api/media/${id}/permanent`);
 }
 
 /** Get storage statistics — services.StorageStats. */
@@ -195,7 +265,7 @@ export function getOrphanedMedia(): Promise<{
   return api.get('/api/media/orphaned');
 }
 
-/** Delete all orphaned media files. */
+/** Move all orphaned media files to the trash. */
 export function deleteOrphanedMedia(): Promise<{
   message: string;
   deleted_count: number;
@@ -263,5 +333,20 @@ export function rebuildThumbnails(): Promise<{
   stats: { generation: string, purged: number, legacy: number, prewarming: number };
 }> {
   return api.post("/api/media/thumbnails/rebuild");
+}
+
+/**
+ * Write the missing derivatives of the listed media only (1 to 100 IDs). An
+ * image gets its missing rungs before the call returns; a video gets a poster
+ * job and a transcode job that run later. `failed` has the IDs with no live
+ * row, no original, or a file that does not decode. Unlike rebuildThumbnails,
+ * no other file is purged.
+ */
+export function rebuildDerivatives(ids: number[]): Promise<{
+  rebuilt: number;
+  video_jobs: number;
+  failed: number[] | null;
+}> {
+  return api.post("/api/media/derivatives/rebuild", { ids });
 }
 

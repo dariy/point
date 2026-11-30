@@ -8,6 +8,7 @@ package models
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -149,6 +150,7 @@ func (q *Queries) ClearTagRelationships(ctx context.Context, arg ClearTagRelatio
 const countMedia = `-- name: CountMedia :one
 SELECT COUNT(*) FROM media
 WHERE (CASE WHEN ?1 THEN file_type = ?2 ELSE 1=1 END)
+AND deleted_at IS NULL
 `
 
 type CountMediaParams struct {
@@ -193,6 +195,18 @@ type CountPostsByTagParams struct {
 
 func (q *Queries) CountPostsByTag(ctx context.Context, arg CountPostsByTagParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countPostsByTag, arg.TagID, arg.IncludeDrafts, arg.PublishedOnlyFilter)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countTrashedMedia = `-- name: CountTrashedMedia :one
+SELECT COUNT(*) FROM media
+WHERE deleted_at IS NOT NULL
+`
+
+func (q *Queries) CountTrashedMedia(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTrashedMedia)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -257,11 +271,11 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 
 const createMedia = `-- name: CreateMedia :one
 INSERT INTO media (
-    filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, checksum, alt_text, caption, metadata, original_metadata, uploaded_at
+    filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, checksum, alt_text, caption, metadata, original_metadata, uploaded_at, phash
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
-RETURNING id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public
+RETURNING id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash
 `
 
 type CreateMediaParams struct {
@@ -280,6 +294,7 @@ type CreateMediaParams struct {
 	Metadata         sql.NullString `json:"metadata"`
 	OriginalMetadata sql.NullString `json:"original_metadata"`
 	UploadedAt       time.Time      `json:"uploaded_at"`
+	Phash            sql.NullInt64  `json:"phash"`
 }
 
 func (q *Queries) CreateMedia(ctx context.Context, arg CreateMediaParams) (Medium, error) {
@@ -299,6 +314,7 @@ func (q *Queries) CreateMedia(ctx context.Context, arg CreateMediaParams) (Mediu
 		arg.Metadata,
 		arg.OriginalMetadata,
 		arg.UploadedAt,
+		arg.Phash,
 	)
 	var i Medium
 	err := row.Scan(
@@ -319,6 +335,8 @@ func (q *Queries) CreateMedia(ctx context.Context, arg CreateMediaParams) (Mediu
 		&i.Metadata,
 		&i.OriginalMetadata,
 		&i.IsPublic,
+		&i.DeletedAt,
+		&i.Phash,
 	)
 	return i, err
 }
@@ -399,6 +417,44 @@ func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (Post, e
 		&i.InstagramPublishedAt,
 		&i.InstagramError,
 		&i.InstagramID,
+	)
+	return i, err
+}
+
+const createPostRevision = `-- name: CreatePostRevision :one
+INSERT INTO post_revisions (post_id, kind, title, content, tags, css)
+VALUES (?, ?, ?, ?, ?, ?)
+RETURNING id, post_id, kind, created_at, title, content, tags, css
+`
+
+type CreatePostRevisionParams struct {
+	PostID  int64  `json:"post_id"`
+	Kind    string `json:"kind"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
+	Tags    string `json:"tags"`
+	Css     string `json:"css"`
+}
+
+func (q *Queries) CreatePostRevision(ctx context.Context, arg CreatePostRevisionParams) (PostRevision, error) {
+	row := q.db.QueryRowContext(ctx, createPostRevision,
+		arg.PostID,
+		arg.Kind,
+		arg.Title,
+		arg.Content,
+		arg.Tags,
+		arg.Css,
+	)
+	var i PostRevision
+	err := row.Scan(
+		&i.ID,
+		&i.PostID,
+		&i.Kind,
+		&i.CreatedAt,
+		&i.Title,
+		&i.Content,
+		&i.Tags,
+		&i.Css,
 	)
 	return i, err
 }
@@ -703,7 +759,7 @@ func (q *Queries) GetFirstUser(ctx context.Context) (User, error) {
 
 const getMedia = `-- name: GetMedia :one
 
-SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public FROM media
+SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash FROM media
 WHERE id = ? LIMIT 1
 `
 
@@ -729,15 +785,21 @@ func (q *Queries) GetMedia(ctx context.Context, id int64) (Medium, error) {
 		&i.Metadata,
 		&i.OriginalMetadata,
 		&i.IsPublic,
+		&i.DeletedAt,
+		&i.Phash,
 	)
 	return i, err
 }
 
 const getMediaByChecksum = `-- name: GetMediaByChecksum :one
-SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public FROM media
-WHERE checksum = ? LIMIT 1
+SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash FROM media
+WHERE checksum = ?
+ORDER BY (deleted_at IS NOT NULL), id
+LIMIT 1
 `
 
+// checksum is not unique: "Upload again" keeps a second copy. A live row
+// wins over a trashed one, then the oldest.
 func (q *Queries) GetMediaByChecksum(ctx context.Context, checksum string) (Medium, error) {
 	row := q.db.QueryRowContext(ctx, getMediaByChecksum, checksum)
 	var i Medium
@@ -759,13 +821,15 @@ func (q *Queries) GetMediaByChecksum(ctx context.Context, checksum string) (Medi
 		&i.Metadata,
 		&i.OriginalMetadata,
 		&i.IsPublic,
+		&i.DeletedAt,
+		&i.Phash,
 	)
 	return i, err
 }
 
 const getMediaByPostID = `-- name: GetMediaByPostID :many
-SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public FROM media
-WHERE post_id = ?
+SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash FROM media
+WHERE post_id = ? AND deleted_at IS NULL
 ORDER BY uploaded_at ASC
 `
 
@@ -796,6 +860,8 @@ func (q *Queries) GetMediaByPostID(ctx context.Context, postID sql.NullInt64) ([
 			&i.Metadata,
 			&i.OriginalMetadata,
 			&i.IsPublic,
+			&i.DeletedAt,
+			&i.Phash,
 		); err != nil {
 			return nil, err
 		}
@@ -916,6 +982,32 @@ func (q *Queries) GetPostBySlug(ctx context.Context, slug string) (Post, error) 
 		&i.InstagramPublishedAt,
 		&i.InstagramError,
 		&i.InstagramID,
+	)
+	return i, err
+}
+
+const getPostRevision = `-- name: GetPostRevision :one
+SELECT id, post_id, kind, created_at, title, content, tags, css FROM post_revisions
+WHERE id = ? AND post_id = ?
+`
+
+type GetPostRevisionParams struct {
+	ID     int64 `json:"id"`
+	PostID int64 `json:"post_id"`
+}
+
+func (q *Queries) GetPostRevision(ctx context.Context, arg GetPostRevisionParams) (PostRevision, error) {
+	row := q.db.QueryRowContext(ctx, getPostRevision, arg.ID, arg.PostID)
+	var i PostRevision
+	err := row.Scan(
+		&i.ID,
+		&i.PostID,
+		&i.Kind,
+		&i.CreatedAt,
+		&i.Title,
+		&i.Content,
+		&i.Tags,
+		&i.Css,
 	)
 	return i, err
 }
@@ -1446,9 +1538,141 @@ func (q *Queries) ListAPIKeysByUser(ctx context.Context, userID int64) ([]ApiKey
 	return items, nil
 }
 
+const listExpiredTrashedMediaIDs = `-- name: ListExpiredTrashedMediaIDs :many
+SELECT id FROM media
+WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days')
+ORDER BY id
+`
+
+// The trash keeps a media file for 30 days (services.TrashRetentionDays).
+func (q *Queries) ListExpiredTrashedMediaIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredTrashedMediaIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listImagesWithoutPhash = `-- name: ListImagesWithoutPhash :many
+SELECT id, original_path, mime_type FROM media
+WHERE file_type = 'image' AND phash IS NULL AND id > ?1
+ORDER BY id
+LIMIT ?2
+`
+
+type ListImagesWithoutPhashParams struct {
+	AfterID int64 `json:"after_id"`
+	Limit   int64 `json:"limit"`
+}
+
+type ListImagesWithoutPhashRow struct {
+	ID           int64  `json:"id"`
+	OriginalPath string `json:"original_path"`
+	MimeType     string `json:"mime_type"`
+}
+
+// One batch of the perceptual hash backfill job. It includes trashed images,
+// because a restore brings them back.
+func (q *Queries) ListImagesWithoutPhash(ctx context.Context, arg ListImagesWithoutPhashParams) ([]ListImagesWithoutPhashRow, error) {
+	rows, err := q.db.QueryContext(ctx, listImagesWithoutPhash, arg.AfterID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListImagesWithoutPhashRow
+	for rows.Next() {
+		var i ListImagesWithoutPhashRow
+		if err := rows.Scan(&i.ID, &i.OriginalPath, &i.MimeType); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiveMediaByIDs = `-- name: ListLiveMediaByIDs :many
+SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash FROM media
+WHERE id IN (/*SLICE:ids*/?) AND deleted_at IS NULL
+`
+
+func (q *Queries) ListLiveMediaByIDs(ctx context.Context, ids []int64) ([]Medium, error) {
+	query := listLiveMediaByIDs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Medium
+	for rows.Next() {
+		var i Medium
+		if err := rows.Scan(
+			&i.ID,
+			&i.Filename,
+			&i.OriginalPath,
+			&i.ThumbnailPath,
+			&i.FileType,
+			&i.MimeType,
+			&i.FileSize,
+			&i.Width,
+			&i.Height,
+			&i.PostID,
+			&i.UploadedAt,
+			&i.Checksum,
+			&i.AltText,
+			&i.Caption,
+			&i.Metadata,
+			&i.OriginalMetadata,
+			&i.IsPublic,
+			&i.DeletedAt,
+			&i.Phash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMedia = `-- name: ListMedia :many
-SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public FROM media
+SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash FROM media
 WHERE (CASE WHEN ?1 THEN file_type = ?2 ELSE 1=1 END)
+AND deleted_at IS NULL
 ORDER BY uploaded_at DESC
 LIMIT ?4 OFFSET ?3
 `
@@ -1492,6 +1716,90 @@ func (q *Queries) ListMedia(ctx context.Context, arg ListMediaParams) ([]Medium,
 			&i.Metadata,
 			&i.OriginalMetadata,
 			&i.IsPublic,
+			&i.DeletedAt,
+			&i.Phash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMediaPhashes = `-- name: ListMediaPhashes :many
+SELECT id, phash FROM media
+WHERE phash IS NOT NULL AND deleted_at IS NULL
+ORDER BY id
+`
+
+type ListMediaPhashesRow struct {
+	ID    int64         `json:"id"`
+	Phash sql.NullInt64 `json:"phash"`
+}
+
+// The perceptual hash of each live image. services.PossibleDuplicates
+// compares the hashes in Go: SQLite has no popcount.
+func (q *Queries) ListMediaPhashes(ctx context.Context) ([]ListMediaPhashesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMediaPhashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMediaPhashesRow
+	for rows.Next() {
+		var i ListMediaPhashesRow
+		if err := rows.Scan(&i.ID, &i.Phash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPostRevisions = `-- name: ListPostRevisions :many
+SELECT id, post_id, kind, created_at, title
+FROM post_revisions
+WHERE post_id = ?
+ORDER BY id DESC
+`
+
+type ListPostRevisionsRow struct {
+	ID        int64     `json:"id"`
+	PostID    int64     `json:"post_id"`
+	Kind      string    `json:"kind"`
+	CreatedAt time.Time `json:"created_at"`
+	Title     string    `json:"title"`
+}
+
+// The history list. It leaves out the body and the CSS, which can be large;
+// GetPostRevision reads one revision in full.
+func (q *Queries) ListPostRevisions(ctx context.Context, postID int64) ([]ListPostRevisionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPostRevisions, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPostRevisionsRow
+	for rows.Next() {
+		var i ListPostRevisionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PostID,
+			&i.Kind,
+			&i.CreatedAt,
+			&i.Title,
 		); err != nil {
 			return nil, err
 		}
@@ -1569,6 +1877,61 @@ func (q *Queries) ListTags(ctx context.Context, includeEmptyFilter interface{}) 
 			&i.Longitude,
 			&i.PostCount,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrashedMedia = `-- name: ListTrashedMedia :many
+SELECT id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash FROM media
+WHERE deleted_at IS NOT NULL
+ORDER BY deleted_at DESC, id DESC
+LIMIT ? OFFSET ?
+`
+
+type ListTrashedMediaParams struct {
+	Limit  int64 `json:"limit"`
+	Offset int64 `json:"offset"`
+}
+
+func (q *Queries) ListTrashedMedia(ctx context.Context, arg ListTrashedMediaParams) ([]Medium, error) {
+	rows, err := q.db.QueryContext(ctx, listTrashedMedia, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Medium
+	for rows.Next() {
+		var i Medium
+		if err := rows.Scan(
+			&i.ID,
+			&i.Filename,
+			&i.OriginalPath,
+			&i.ThumbnailPath,
+			&i.FileType,
+			&i.MimeType,
+			&i.FileSize,
+			&i.Width,
+			&i.Height,
+			&i.PostID,
+			&i.UploadedAt,
+			&i.Checksum,
+			&i.AltText,
+			&i.Caption,
+			&i.Metadata,
+			&i.OriginalMetadata,
+			&i.IsPublic,
+			&i.DeletedAt,
+			&i.Phash,
 		); err != nil {
 			return nil, err
 		}
@@ -1693,6 +2056,31 @@ func (q *Queries) MergeTagParents(ctx context.Context, arg MergeTagParentsParams
 	return err
 }
 
+const prunePostRevisions = `-- name: PrunePostRevisions :execrows
+DELETE FROM post_revisions
+WHERE post_revisions.post_id = ?1 AND post_revisions.kind != 'publish'
+AND post_revisions.id NOT IN (
+    SELECT newest.id FROM post_revisions AS newest
+    WHERE newest.post_id = ?1
+    ORDER BY newest.id DESC
+    LIMIT ?2
+)
+`
+
+type PrunePostRevisionsParams struct {
+	PostID int64 `json:"post_id"`
+	Keep   int64 `json:"keep"`
+}
+
+// Keep the newest `keep` revisions of a post and every publish revision.
+func (q *Queries) PrunePostRevisions(ctx context.Context, arg PrunePostRevisionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, prunePostRevisions, arg.PostID, arg.Keep)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const publishPost = `-- name: PublishPost :one
 UPDATE posts
 SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP
@@ -1735,6 +2123,21 @@ func (q *Queries) PublishPost(ctx context.Context, id int64) (Post, error) {
 		&i.InstagramID,
 	)
 	return i, err
+}
+
+const purgeExpiredTrashedPosts = `-- name: PurgeExpiredTrashedPosts :execrows
+DELETE FROM posts
+WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days')
+`
+
+// The trash keeps a post for 30 days (services.TrashRetentionDays). deleted_at
+// is set with CURRENT_TIMESTAMP, so datetime() compares like with like.
+func (q *Queries) PurgeExpiredTrashedPosts(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, purgeExpiredTrashedPosts)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const removeTagFromPost = `-- name: RemoveTagFromPost :exec
@@ -1796,6 +2199,20 @@ type RevokeAPIKeyParams struct {
 
 func (q *Queries) RevokeAPIKey(ctx context.Context, arg RevokeAPIKeyParams) error {
 	_, err := q.db.ExecContext(ctx, revokeAPIKey, arg.ID, arg.UserID)
+	return err
+}
+
+const setMediaPhash = `-- name: SetMediaPhash :exec
+UPDATE media SET phash = ? WHERE id = ?
+`
+
+type SetMediaPhashParams struct {
+	Phash sql.NullInt64 `json:"phash"`
+	ID    int64         `json:"id"`
+}
+
+func (q *Queries) SetMediaPhash(ctx context.Context, arg SetMediaPhashParams) error {
+	_, err := q.db.ExecContext(ctx, setMediaPhash, arg.Phash, arg.ID)
 	return err
 }
 
@@ -1864,7 +2281,7 @@ SET alt_text = COALESCE(?, alt_text),
     post_id = COALESCE(?, post_id),
     metadata = COALESCE(?, metadata)
 WHERE id = ?
-RETURNING id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public
+RETURNING id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash
 `
 
 type UpdateMediaParams struct {
@@ -1902,6 +2319,8 @@ func (q *Queries) UpdateMedia(ctx context.Context, arg UpdateMediaParams) (Mediu
 		&i.Metadata,
 		&i.OriginalMetadata,
 		&i.IsPublic,
+		&i.DeletedAt,
+		&i.Phash,
 	)
 	return i, err
 }
@@ -1910,7 +2329,7 @@ const updateMediaFilename = `-- name: UpdateMediaFilename :one
 UPDATE media
 SET filename = ?, original_path = ?, thumbnail_path = ?
 WHERE id = ?
-RETURNING id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public
+RETURNING id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash
 `
 
 type UpdateMediaFilenameParams struct {
@@ -1946,6 +2365,8 @@ func (q *Queries) UpdateMediaFilename(ctx context.Context, arg UpdateMediaFilena
 		&i.Metadata,
 		&i.OriginalMetadata,
 		&i.IsPublic,
+		&i.DeletedAt,
+		&i.Phash,
 	)
 	return i, err
 }
@@ -1954,7 +2375,7 @@ const updateMediaMetadata = `-- name: UpdateMediaMetadata :one
 UPDATE media
 SET metadata = ?
 WHERE id = ?
-RETURNING id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public
+RETURNING id, filename, original_path, thumbnail_path, file_type, mime_type, file_size, width, height, post_id, uploaded_at, checksum, alt_text, caption, metadata, original_metadata, is_public, deleted_at, phash
 `
 
 type UpdateMediaMetadataParams struct {
@@ -1983,6 +2404,8 @@ func (q *Queries) UpdateMediaMetadata(ctx context.Context, arg UpdateMediaMetada
 		&i.Metadata,
 		&i.OriginalMetadata,
 		&i.IsPublic,
+		&i.DeletedAt,
+		&i.Phash,
 	)
 	return i, err
 }

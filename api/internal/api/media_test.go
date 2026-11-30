@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ import (
 
 	exif "github.com/dsoprea/go-exif/v3"
 	jpegstructure "github.com/dsoprea/go-jpeg-image-structure/v2"
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // makeTinyMP3 returns bytes that the server-side sniffer recognizes as MP3
@@ -201,8 +202,7 @@ func TestMediaHandler_List(t *testing.T) {
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec = httptest.NewRecorder()
 	c = e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(mediaID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(mediaID, 10)}})
 	if err := handler.RenameMedia(c); err != nil {
 		t.Fatalf("RenameMedia failed: %v", err)
 	}
@@ -273,8 +273,7 @@ func TestMediaHandler_GetMedia(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/media/1", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(media.ID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(media.ID, 10)}})
 	if err := handler.GetMedia(c); err != nil {
 		t.Fatalf("GetMedia failed: %v", err)
 	}
@@ -286,8 +285,7 @@ func TestMediaHandler_GetMedia(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/media/abc", nil)
 	rec = httptest.NewRecorder()
 	c = e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues("abc")
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: "abc"}})
 	err := handler.GetMedia(c)
 	if err == nil {
 		t.Error("expected error for invalid ID")
@@ -297,8 +295,7 @@ func TestMediaHandler_GetMedia(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/media/9999", nil)
 	rec = httptest.NewRecorder()
 	c = e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues("9999")
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: "9999"}})
 	err = handler.GetMedia(c)
 	if err == nil {
 		t.Error("expected error for non-existent media")
@@ -333,9 +330,7 @@ func TestMediaHandler_UpdateMedia(t *testing.T) {
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(media.ID, 10))
-
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(media.ID, 10)}})
 	if err := handler.UpdateMedia(c); err != nil {
 		t.Fatalf("UpdateMedia failed: %v", err)
 	}
@@ -348,8 +343,7 @@ func TestMediaHandler_UpdateMedia(t *testing.T) {
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec = httptest.NewRecorder()
 	c = e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues("abc")
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: "abc"}})
 	if handler.UpdateMedia(c) == nil {
 		t.Error("expected error for invalid ID")
 	}
@@ -410,8 +404,7 @@ func TestMediaHandler_DeleteMedia(t *testing.T) {
 	req := httptest.NewRequest(http.MethodDelete, "/media/1", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(media.ID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(media.ID, 10)}})
 	if err := handler.DeleteMedia(c); err != nil {
 		t.Fatalf("DeleteMedia failed: %v", err)
 	}
@@ -423,10 +416,114 @@ func TestMediaHandler_DeleteMedia(t *testing.T) {
 	req = httptest.NewRequest(http.MethodDelete, "/media/abc", nil)
 	rec = httptest.NewRecorder()
 	c = e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues("abc")
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: "abc"}})
 	if handler.DeleteMedia(c) == nil {
 		t.Error("expected error for invalid ID")
+	}
+}
+
+// The trash endpoints: delete moves to the trash, the trash lists it, restore
+// brings it back, bulk restore takes ids, and "Delete now" refuses a live file
+// and removes a trashed one.
+func TestMediaHandler_TrashEndpoints(t *testing.T) {
+	handler, cleanup := setupMediaHandler(t)
+	defer cleanup()
+	e := echo.New()
+	ctx := context.Background()
+	media, err := handler.mediaService.UploadFile(ctx, services.UploadFileParams{
+		Content: []byte("trash"), Filename: "trash.txt", MimeType: "text/plain",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idStr := strconv.FormatInt(media.ID, 10)
+	withID := func(method string) (*echo.Context, *httptest.ResponseRecorder) {
+		req := httptest.NewRequest(method, "/media/"+idStr, nil)
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: idStr}})
+		return c, rec
+	}
+	trashTotal := func() float64 {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/media/trash", nil)
+		rec := httptest.NewRecorder()
+		if err := handler.ListTrashedMedia(e.NewContext(req, rec)); err != nil {
+			t.Fatalf("ListTrashedMedia: %v", err)
+		}
+		var body map[string]interface{}
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		if items, _ := body["media"].([]interface{}); len(items) > 0 {
+			if first, _ := items[0].(map[string]interface{}); first["deleted_at"] == nil {
+				t.Error("a trash row has no deleted_at")
+			}
+		}
+		total, _ := body["total"].(float64)
+		return total
+	}
+
+	// "Delete now" on a live file: 409.
+	c, _ := withID(http.MethodDelete)
+	if err := handler.PermanentlyDeleteMedia(c); err == nil {
+		t.Error("expected an error for Delete now on a live file")
+	} else {
+		var he *echo.HTTPError
+		if !errors.As(MapError(err), &he) || he.Code != http.StatusConflict {
+			t.Errorf("Delete now on a live file = %v, want 409", MapError(err))
+		}
+	}
+
+	c, rec := withID(http.MethodDelete)
+	if err := handler.DeleteMedia(c); err != nil || rec.Code != http.StatusNoContent {
+		t.Fatalf("DeleteMedia = %v, %d", err, rec.Code)
+	}
+	if got := trashTotal(); got != 1 {
+		t.Errorf("trash total after delete = %v, want 1", got)
+	}
+
+	c, rec = withID(http.MethodPost)
+	if err := handler.RestoreMedia(c); err != nil || rec.Code != http.StatusNoContent {
+		t.Fatalf("RestoreMedia = %v, %d", err, rec.Code)
+	}
+	if got := trashTotal(); got != 0 {
+		t.Errorf("trash total after restore = %v, want 0", got)
+	}
+
+	// Bulk delete, then bulk restore.
+	body, _ := json.Marshal(BulkDeleteRequest{IDs: []int64{media.ID}})
+	req := httptest.NewRequest(http.MethodPost, "/media/bulk-delete", bytes.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec = httptest.NewRecorder()
+	if err := handler.BulkDeleteMedia(e.NewContext(req, rec)); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/media/bulk-restore", bytes.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec = httptest.NewRecorder()
+	if err := handler.BulkRestoreMedia(e.NewContext(req, rec)); err != nil {
+		t.Fatalf("BulkRestoreMedia: %v", err)
+	}
+	if !strings.Contains(rec.Body.String(), `"restored":1`) {
+		t.Errorf("bulk restore body = %s", rec.Body.String())
+	}
+	empty, _ := json.Marshal(BulkDeleteRequest{})
+	req = httptest.NewRequest(http.MethodPost, "/media/bulk-restore", bytes.NewReader(empty))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	if handler.BulkRestoreMedia(e.NewContext(req, httptest.NewRecorder())) == nil {
+		t.Error("expected an error for bulk restore with no ids")
+	}
+
+	// Trash again, then Delete now.
+	c, _ = withID(http.MethodDelete)
+	if err := handler.DeleteMedia(c); err != nil {
+		t.Fatal(err)
+	}
+	c, rec = withID(http.MethodDelete)
+	if err := handler.PermanentlyDeleteMedia(c); err != nil || rec.Code != http.StatusNoContent {
+		t.Fatalf("PermanentlyDeleteMedia = %v, %d", err, rec.Code)
+	}
+	if _, err := handler.mediaService.GetMediaByID(ctx, media.ID); !errors.Is(err, services.ErrMediaNotFound) {
+		t.Errorf("row after Delete now: %v", err)
 	}
 }
 
@@ -555,6 +652,38 @@ func TestMediaHandler_RebuildThumbnails(t *testing.T) {
 	}
 }
 
+func TestMediaHandler_RebuildDerivatives(t *testing.T) {
+	handler, cleanup := setupMediaHandler(t)
+	defer cleanup()
+	e := echo.New()
+	call := func(body string) (*httptest.ResponseRecorder, error) {
+		req := httptest.NewRequest(http.MethodPost, "/media/derivatives/rebuild", strings.NewReader(body))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		rec := httptest.NewRecorder()
+		return rec, handler.RebuildDerivatives(e.NewContext(req, rec))
+	}
+
+	rec, err := call(`{"ids":[424242]}`)
+	if err != nil {
+		t.Fatalf("RebuildDerivatives: %v", err)
+	}
+	var res services.DerivativeRebuildResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || len(res.Failed) != 1 || res.Failed[0] != 424242 {
+		t.Errorf("unknown id: status %d, result %+v; want 200 with the id failed", rec.Code, res)
+	}
+
+	for _, body := range []string{`{"ids":[]}`, `{`} {
+		_, err := call(body)
+		var he *echo.HTTPError
+		if !errors.As(err, &he) || he.Code != http.StatusBadRequest {
+			t.Errorf("body %s: err = %v, want 400", body, err)
+		}
+	}
+}
+
 func TestMediaHandler_RenameMedia(t *testing.T) {
 	handler, cleanup := setupMediaHandler(t)
 	defer cleanup()
@@ -565,8 +694,7 @@ func TestMediaHandler_RenameMedia(t *testing.T) {
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues("abc") // invalid id → should error
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: "abc"}}) // invalid id → should error
 	if handler.RenameMedia(c) == nil {
 		t.Error("expected error for invalid id")
 	}
@@ -600,8 +728,7 @@ func TestMediaHandler_AnalyzeImageByID(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/media/abc/analyze", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues("abc")
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: "abc"}})
 	err := handler.AnalyzeImageByID(c)
 	if err == nil {
 		t.Error("expected error for invalid ID")
@@ -611,8 +738,7 @@ func TestMediaHandler_AnalyzeImageByID(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/media/9999/analyze", nil)
 	rec = httptest.NewRecorder()
 	c = e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues("9999")
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: "9999"}})
 	err = handler.AnalyzeImageByID(c)
 	var notFoundErr *echo.HTTPError
 	if err == nil {
@@ -625,8 +751,7 @@ func TestMediaHandler_AnalyzeImageByID(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/media/1/analyze", nil)
 	rec = httptest.NewRecorder()
 	c = e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(media.ID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(media.ID, 10)}})
 	err = handler.AnalyzeImageByID(c)
 	var badRequestErr *echo.HTTPError
 	if err == nil {
@@ -703,8 +828,7 @@ func TestMediaHandler_UpdateMedia_Metadata(t *testing.T) {
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(media.ID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(media.ID, 10)}})
 	if err := handler.UpdateMedia(c); err != nil {
 		t.Fatalf("UpdateMedia: %v", err)
 	}
@@ -723,8 +847,7 @@ func TestMediaHandler_UpdateMedia_Metadata(t *testing.T) {
 	req2.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec2 := httptest.NewRecorder()
 	c2 := e.NewContext(req2, rec2)
-	c2.SetParamNames("id")
-	c2.SetParamValues(strconv.FormatInt(media.ID, 10))
+	c2.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(media.ID, 10)}})
 	if err := handler.UpdateMedia(c2); err != nil {
 		t.Fatalf("UpdateMedia2: %v", err)
 	}
@@ -757,8 +880,7 @@ func TestMediaHandler_ReextractEXIF(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(media.ID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(media.ID, 10)}})
 	if err := handler.ReextractEXIF(c); err != nil {
 		t.Fatalf("ReextractEXIF: %v", err)
 	}
@@ -769,8 +891,7 @@ func TestMediaHandler_ReextractEXIF(t *testing.T) {
 	req2 := httptest.NewRequest(http.MethodPost, "/", nil)
 	rec2 := httptest.NewRecorder()
 	c2 := e.NewContext(req2, rec2)
-	c2.SetParamNames("id")
-	c2.SetParamValues("nope")
+	c2.SetPathValues(echo.PathValues{{Name: "id", Value: "nope"}})
 	if handler.ReextractEXIF(c2) == nil {
 		t.Error("expected error for invalid id")
 	}
@@ -816,8 +937,7 @@ func TestPostHandler_GetPostBySlug_MediaByContentPaths(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("slug")
-	c.SetParamValues(post.Slug)
+	c.SetPathValues(echo.PathValues{{Name: "slug", Value: post.Slug}})
 	c.Set("user", "admin")
 	if err := handler.GetPostBySlug(c); err != nil {
 		t.Fatalf("GetPostBySlug: %v", err)
@@ -1040,9 +1160,7 @@ func TestMediaHandler_UpdateEXIF_ValidInput(t *testing.T) {
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(m.ID, 10))
-
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(m.ID, 10)}})
 	if err := handler.UpdateEXIF(c); err != nil {
 		t.Fatalf("UpdateEXIF handler: %v", err)
 	}
@@ -1082,9 +1200,7 @@ func TestMediaHandler_UpdateEXIF_InvalidChars(t *testing.T) {
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(m.ID, 10))
-
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(m.ID, 10)}})
 	err := handler.UpdateEXIF(c)
 	if err == nil && rec.Code != http.StatusBadRequest {
 		t.Errorf("expected 400 for invalid chars, got %d", rec.Code)
@@ -1101,8 +1217,7 @@ func TestMediaHandler_UpdateEXIF_InvalidID(t *testing.T) {
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues("notanumber")
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: "notanumber"}})
 	if err := handler.UpdateEXIF(c); err == nil {
 		t.Error("expected error for invalid id")
 	}
@@ -1137,9 +1252,7 @@ func TestMediaHandler_RevertEXIF(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(m.ID, 10))
-
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(m.ID, 10)}})
 	if err := handler.RevertEXIF(c); err != nil {
 		t.Fatalf("RevertEXIF handler: %v", err)
 	}
@@ -1157,8 +1270,7 @@ func TestMediaHandler_RevertEXIF_InvalidID(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues("bad")
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: "bad"}})
 	if err := handler.RevertEXIF(c); err == nil {
 		t.Error("expected error for invalid id")
 	}
@@ -1196,8 +1308,7 @@ func TestMediaHandler_UpdateMedia_MetadataOnly_PreservesOtherFields(t *testing.T
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(media.ID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(media.ID, 10)}})
 	if err := handler.UpdateMedia(c); err != nil {
 		t.Fatalf("UpdateMedia: %v", err)
 	}
@@ -1215,5 +1326,48 @@ func TestMediaHandler_UpdateMedia_MetadataOnly_PreservesOtherFields(t *testing.T
 	meta, ok := resp["metadata"].(map[string]interface{})
 	if !ok || meta["ISO"] != "400" {
 		t.Errorf("metadata not saved: got %v", resp["metadata"])
+	}
+}
+
+// The possible duplicates list: one group of the same picture as JPEG and as
+// WebP, each item with its group index. The other picture is not listed.
+func TestMediaHandler_ListPossibleDuplicates(t *testing.T) {
+	handler, cleanup := setupMediaHandler(t)
+	defer cleanup()
+	ctx := context.Background()
+	fixtures := filepath.Join("..", "services", "testdata", "phash")
+	for _, f := range []struct{ name, mime string }{{"a.jpg", "image/jpeg"}, {"c.jpg", "image/jpeg"}, {"a.webp", "image/webp"}} {
+		data, err := os.ReadFile(filepath.Join(fixtures, f.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := handler.mediaService.UploadFile(ctx, services.UploadFileParams{Content: data, Filename: f.name, MimeType: f.mime}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/media/duplicates?per_page=10", nil)
+	rec := httptest.NewRecorder()
+	if err := handler.ListPossibleDuplicates(echo.New().NewContext(req, rec)); err != nil {
+		t.Fatalf("ListPossibleDuplicates: %v", err)
+	}
+	var body struct {
+		Media []struct {
+			Filename       string `json:"filename"`
+			DuplicateGroup int    `json:"duplicate_group"`
+		} `json:"media"`
+		Total  int `json:"total"`
+		Groups int `json:"groups"`
+		Pages  int `json:"pages"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Total != 2 || body.Groups != 1 || body.Pages != 1 || len(body.Media) != 2 {
+		t.Fatalf("body = %+v, want one group of 2", body)
+	}
+	for _, m := range body.Media {
+		if m.DuplicateGroup != 0 || (m.Filename != "a.jpg" && m.Filename != "a.webp") {
+			t.Errorf("item %+v, want a.jpg or a.webp in group 0", m)
+		}
 	}
 }

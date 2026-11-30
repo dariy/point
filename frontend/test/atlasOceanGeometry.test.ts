@@ -2,8 +2,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert';
 
 import {
-  clipInsets, createTapGate, easeInOut, insetCss, insetsEmpty, intersectRect, TAP_SLOP_PX, tweenPoint, tweenRect, windowOffset,
+  clipInsets, createTapGate, dockBox, easeInOut, insetCss, insetsEmpty, intersectRect, TAP_SLOP_PX, tweenPoint, tweenRect, windowOffset,
 } from '../src/plugins/tags-atlas/atlasOceanGeometry.ts';
+import { PRESS_SLOP_PX } from '../src/utils/pointerMode.ts';
 
 // The map box: the whole 400×800 viewport.
 const box = { left: 0, top: 0, width: 400, height: 800 };
@@ -75,6 +76,19 @@ describe('atlasOceanGeometry', () => {
     assert.equal(insetsEmpty(clipInsets(none, box), box), true);
   });
 
+  test('dockBox: a rect in the box keeps the box; a rect off it moves the box the least distance', () => {
+    const r = { left: 20, top: 500, width: 360, height: 200 };
+    assert.deepEqual(dockBox(box, r), box);
+    // A sheet at the start of its slide: the slot is under the viewport.
+    assert.deepEqual(dockBox(box, { ...r, top: 900 }), { ...box, top: 300 });
+    // A panel at the start of its slide: the slot is right of the viewport.
+    assert.deepEqual(dockBox(box, { ...r, left: 420 }), { ...box, left: 380 });
+    // Above and left of the box.
+    assert.deepEqual(dockBox(box, { ...r, left: -50, top: -10 }), { ...box, left: -50, top: -10 });
+    // A rect larger than the box: the box at its top-left corner.
+    assert.deepEqual(dockBox(box, { left: 10, top: 10, width: 500, height: 100 }), { ...box, left: 10 });
+  });
+
   test('tweenRect at t = 0, 0.5 and 1', () => {
     const a = { left: 20, top: 500, width: 360, height: 200 };
     const b = { left: 0, top: 0, width: 400, height: 800 };
@@ -110,6 +124,39 @@ describe('atlasOceanGeometry', () => {
     g.up(1);
     assert.equal(g.isTap(), false);
     g.down(2, 50, 50);
+    g.up(2);
+    assert.equal(g.isTap(), true);
+  });
+
+  test('tap gate: a pen or a touch gets PRESS_SLOP_PX', () => {
+    assert.equal(PRESS_SLOP_PX, 10);
+    for (const type of ['pen', 'touch']) {
+      const g = createTapGate();
+      g.down(1, 100, 100, type);
+      g.move(1, 107, 100);
+      g.up(1);
+      assert.equal(g.isTap(), true, `a 7 px ${type} move is a tap`);
+      g.down(2, 100, 100, type);
+      g.move(2, 112, 100);
+      g.up(2);
+      assert.equal(g.isTap(), false, `a 12 px ${type} move is a drag`);
+    }
+  });
+
+  test('tap gate: a mouse keeps TAP_SLOP_PX', () => {
+    const g = createTapGate();
+    g.down(1, 100, 100, 'mouse');
+    g.move(1, 107, 100);
+    g.up(1);
+    assert.equal(g.isTap(), false, 'a 7 px mouse move is a drag');
+  });
+
+  test('tap gate: the first pointer of a gesture sets the slop', () => {
+    const g = createTapGate();
+    g.down(1, 100, 100, 'mouse');
+    g.up(1);
+    g.down(2, 100, 100, 'pen');
+    g.move(2, 107, 100);
     g.up(2);
     assert.equal(g.isTap(), true);
   });

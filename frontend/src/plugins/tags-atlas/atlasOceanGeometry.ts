@@ -8,9 +8,12 @@
  *   clipInsets     the insets that show `rect` of the map box
  *   windowOffset   where the window centre is, from the box centre, in pixels
  *   intersectRect  the part of a rect inside another (a slot in a scroller)
+ *   dockBox        the box moved the least distance to hold a rect (a docked slot)
  *   tweenRect      a rect between two rects at `t` (0…1)
  *   createTapGate  a tap or a drag, from the pointer moves
  */
+
+import { PRESS_SLOP_PX } from '../../utils/pointerMode.ts';
 
 /** A rect in viewport pixels, as from `getBoundingClientRect`. */
 export interface Rect {
@@ -32,7 +35,10 @@ export interface Point {
   y: number;
 }
 
-/** Pointer moves of this size or more (in CSS pixels) make a drag, not a tap. */
+/**
+ * Mouse moves of this size or more (in CSS pixels) make a drag, not a tap. A pen
+ * or a touch uses `PRESS_SLOP_PX`: a fingertip or a stylus tip skids more.
+ */
 export const TAP_SLOP_PX = 6;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -86,6 +92,25 @@ export function intersectRect(a: Rect, b: Rect): Rect {
   return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 }
 
+/**
+ * `box` moved the least distance so that it holds `rect` (the same size). A
+ * slot that is off the box (a sheet or a panel at the start of its slide)
+ * gets a box around it, so the map in the slot covers it. A rect larger than
+ * the box gets the box at its top-left corner.
+ */
+export function dockBox(box: Rect, rect: Rect): Rect {
+  const shift = (lo: number, size: number, rlo: number, rsize: number) => {
+    if (rlo < lo || rsize > size) return rlo - lo;
+    return Math.max(0, rlo + rsize - (lo + size));
+  };
+  return {
+    left: box.left + shift(box.left, box.width, rect.left, rect.width),
+    top: box.top + shift(box.top, box.height, rect.top, rect.height),
+    width: box.width,
+    height: box.height,
+  };
+}
+
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** The rect at `t` on the line from `a` (t = 0) to `b` (t = 1). */
@@ -109,7 +134,8 @@ export function easeInOut(t: number): number {
 }
 
 export interface TapGate {
-  down(id: number, x: number, y: number): void;
+  /** `pointerType` is the PointerEvent type. A `pen` or a `touch` gets `PRESS_SLOP_PX`. */
+  down(id: number, x: number, y: number, pointerType?: string): void;
   move(id: number, x: number, y: number): void;
   up(id: number): void;
   /** True when the gesture so far is a tap: one pointer, no move past the slop. */
@@ -120,20 +146,24 @@ export interface TapGate {
  * Tells a tap from a drag or a pinch. A gesture starts at the first `down` with
  * no other pointer down. It is a drag when a pointer moves `slop` px or more
  * from its start, and a pinch when a second pointer goes down. Either one stays
- * in force until the next gesture starts.
+ * in force until the next gesture starts. The first pointer of the gesture sets
+ * the slop: `slop` for a mouse, `PRESS_SLOP_PX` for a pen or a touch.
  */
 export function createTapGate(slop = TAP_SLOP_PX): TapGate {
   const starts = new Map<number, Point>();
   let moved = false;
+  let limit = slop;
   return {
-    down(id, x, y) {
-      if (starts.size === 0) moved = false;
-      else moved = true; // a second finger: a pinch
+    down(id, x, y, pointerType) {
+      if (starts.size === 0) {
+        moved = false;
+        limit = pointerType === 'pen' || pointerType === 'touch' ? PRESS_SLOP_PX : slop;
+      } else moved = true; // a second finger: a pinch
       starts.set(id, { x, y });
     },
     move(id, x, y) {
       const s = starts.get(id);
-      if (s && Math.hypot(x - s.x, y - s.y) >= slop) moved = true;
+      if (s && Math.hypot(x - s.x, y - s.y) >= limit) moved = true;
     },
     up(id) {
       starts.delete(id);
