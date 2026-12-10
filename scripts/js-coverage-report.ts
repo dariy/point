@@ -39,20 +39,44 @@ try {
   process.exit(2);
 }
 
-let linesFound = 0;
-let linesHit = 0;
-const reached = new Set();
+// node's lcov reporter writes one SF: record per test process that imports a
+// file, so one file can appear many times. LF/LH of those records cannot be
+// added: a line counts once per record, and a line one process missed is
+// reported as missed even when another process hit it. Merge the DA: lines
+// instead — per file, the union of instrumented lines and of hit lines. This
+// is what Codecov does with the same lcov.
+const fileLines = new Map<string, Set<number>>();
+const fileHits = new Map<string, Set<number>>();
+let lines: Set<number> | undefined;
+let hits: Set<number> | undefined;
 
 for (const line of lcov.split("\n")) {
   if (line.startsWith("SF:")) {
     // lcov paths are relative to the cwd node ran in (the repo root).
-    reached.add(line.slice(3).trim().split(sep).join("/"));
-  } else if (line.startsWith("LF:")) {
-    linesFound += Number(line.slice(3)) || 0;
-  } else if (line.startsWith("LH:")) {
-    linesHit += Number(line.slice(3)) || 0;
+    const file = line.slice(3).trim().split(sep).join("/");
+    if (!fileLines.has(file)) {
+      fileLines.set(file, new Set());
+      fileHits.set(file, new Set());
+    }
+    lines = fileLines.get(file);
+    hits = fileHits.get(file);
+  } else if (line.startsWith("DA:") && lines && hits) {
+    const [lineNo, count] = line.slice(3).split(",");
+    const n = Number(lineNo);
+    if (!Number.isInteger(n)) continue;
+    lines.add(n);
+    if (Number(count) > 0) hits.add(n);
+  } else if (line.startsWith("end_of_record")) {
+    lines = undefined;
+    hits = undefined;
   }
 }
+
+const reached = new Set(fileLines.keys());
+let linesFound = 0;
+let linesHit = 0;
+for (const set of fileLines.values()) linesFound += set.size;
+for (const set of fileHits.values()) linesHit += set.size;
 
 if (linesFound === 0) {
   console.error(`js coverage: no line data in '${lcovPath}'`);
