@@ -953,4 +953,82 @@ describe('MediaBrowser', () => {
       assert.equal(uploaded.length, 1, 'one upload, not one per render');
     });
   });
+  // ── Refusals, search, long press, broken previews ─────────────────────────
+
+  describe('more paths', () => {
+    const TRASHED = { ...IMAGE, id: 7, is_public: false, deleted_at: '2024-09-01T10:00:00Z' };
+
+    async function openTrash() {
+      routes['GET /api/media/trash'] = () => ({ media: [TRASHED], page: 1, pages: 1, total: 1 });
+      await mountBrowser();
+      const select = el<HTMLSelectElement>('.mb-type-filter');
+      select.value = 'trash';
+      fire(select, 'change');
+      await settle();
+    }
+
+    test('a refused Restore in the trash shows the server message', async () => {
+      routes['POST /api/media/7/restore'] = () => fail(409, 'the name is in use');
+      await openTrash();
+      click(el('.restore-media-btn[data-id="7"]'));
+      await settle();
+      assert.deepEqual(getToast(), { message: 'the name is in use', type: 'error' });
+    });
+
+    test('a refused Delete now shows the server message; Cancel sends nothing', async () => {
+      routes['DELETE /api/media/7/permanent'] = () => fail(500, 'disk is read-only');
+      await openTrash();
+      click(el('.purge-media-btn[data-id="7"]'));
+      click(must(openDialog().querySelector<HTMLElement>('#confirm-cancel-btn')));
+      assert.ok(dialog() === null, 'Cancel closes the dialog');
+      assert.equal(sent('DELETE', '/api/media/7/permanent').length, 0);
+      click(el('.purge-media-btn[data-id="7"]'));
+      acceptDialog();
+      await settle();
+      assert.deepEqual(getToast(), { message: 'disk is read-only', type: 'error' });
+    });
+
+    test('the search waits for the typing to stop, then lists page 1 with the filename', async () => {
+      await mountBrowser();
+      const before = sent('GET', '/api/media').length;
+      type(el<HTMLInputElement>('.mb-search-input'), 'harb');
+      type(el<HTMLInputElement>('.mb-search-input'), 'harbour');
+      assert.equal(sent('GET', '/api/media').length, before, 'no request while the user types');
+      await new Promise(r => setTimeout(r, 320));
+      await settle();
+      const searches = sent('GET', '/api/media').slice(before).map(r => r.params.get('filename'));
+      assert.ok(searches.length > 0 && searches.every(f => f === 'harbour'), `only the last text is sent: ${searches}`);
+      assert.equal(lastList().params.get('page'), '1');
+    });
+
+    test('a long press on an item opens select mode with that item; a drag cancels it', async () => {
+      await mountBrowser();
+      const item = el('.media-item[data-id="1"]');
+      fire(item, 'pointerdown', { clientX: 10, clientY: 10 });
+      fire(item, 'pointermove', { clientX: 40, clientY: 10 });
+      await new Promise(r => setTimeout(r, 650));
+      assert.equal(mb().state.selectMode, false, 'a drag is not a long press');
+
+      fire(el('.media-item[data-id="1"]'), 'pointerdown', { clientX: 10, clientY: 10 });
+      fire(el('.media-item[data-id="1"]'), 'pointermove', { clientX: 12, clientY: 11 });
+      await new Promise(r => setTimeout(r, 650));
+      assert.equal(mb().state.selectMode, true);
+      assert.deepEqual([...mb().state.selectedIds], [1]);
+    });
+
+    test('a preview that fails to load is removed from the grid', async () => {
+      const saved = Object.getOwnPropertyDescriptor(globalThis, 'HTMLImageElement');
+      Object.defineProperty(globalThis, 'HTMLImageElement', { value: dom.window.HTMLImageElement, configurable: true, writable: true });
+      try {
+        await mountBrowser();
+        const img = must(q('.media-item[data-id="1"] .media-item-preview img'), 'the image preview');
+        // linkedom has no capture phase: a bubbling event reaches the grid's listener.
+        img.dispatchEvent(new dom.window.Event('error', { bubbles: true }));
+        assert.ok(q('.media-item[data-id="1"] .media-item-preview img') === null, 'the broken image is removed');
+      } finally {
+        if (saved) Object.defineProperty(globalThis, 'HTMLImageElement', saved);
+        else Reflect.deleteProperty(globalThis, 'HTMLImageElement');
+      }
+    });
+  });
 });
