@@ -19,6 +19,7 @@ export const LABEL_OVERRIDES: Record<string, string> = {
   tags_visibility: "Tags visible to",
   default_post_title_format: "Title for untitled posts",
   show_title_dropdown: "Root-tag dropdown on the site title",
+  show_login_link: "Log-in link in the footer for readers",
   atlas_post_limit: "Atlas posts to fetch",
   // Not a second "enable the plugin" switch — the plugin list owns that. This
   // gates cross-posting on publish, so label it for what it does.
@@ -77,6 +78,8 @@ export const DEFAULT_ON_KEYS = new Set([
   "remark_smtp_tls",
   // The header treats an absent show_title_dropdown as on (SiteCrumb).
   "show_title_dropdown",
+  // The footer treats an absent show_login_link as on (PublicFooter).
+  "show_login_link",
   // The media route reads an absent strip_gps_public as on (stripGPS).
   "strip_gps_public",
 ]);

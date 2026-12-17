@@ -5,8 +5,8 @@
  *   <script type="module" src="/assets/js/app.js">
  *
  * Responsibilities:
- *   1. Load public blog settings into the store.
- *   2. Check for an active session (GET /api/auth/me).
+ *   1. Load public blog settings into the store (window.__SETTINGS__, else fetch).
+ *   2. Check for an active session (GET /api/auth/me; a guest skips it).
  *   3. Apply the saved theme.
  *   4. Mount the ToastContainer.
  *   5. Define all routes and start the router.
@@ -16,11 +16,11 @@ import { setAtlasLayerState } from "./plugins/tags-atlas/atlasLayerState.ts";
 import {
   getSettings,
   getUser,
+  onUser,
   onRoute,
   onTheme,
   setAppVersion,
   setSettings,
-  setTheme,
   setUser,
 } from "./store.ts";
 import { router } from "./router.ts";
@@ -38,6 +38,7 @@ import { initNotificationLog } from "./utils/notificationLog.ts";
 
 // ── Theming Foundation ────────────────────────────────────────────────────
 import { loadThemeCss } from "./utils/themeLoader.ts";
+import { initTheme } from "./utils/theme.ts";
 import { initPointerMode } from "./utils/pointerMode.ts";
 
 // Load the active theme CSS immediately to prevent FOUC
@@ -82,15 +83,27 @@ window.addEventListener("app:login-required", (event) => {
 // (viewer.css — shared media viewers — is a third, always-active bundle.)
 //
 // Both <link> elements are present in index.html. The inactive one uses
-// media="not all" so the browser downloads it eagerly (no flash on switch)
-// but the browser does not apply its rules. We swap media attributes
-// synchronously on every route change, before any page component mounts.
+// media="not all" so the browser does not apply its rules. On a public path
+// the server gives the admin link data-href in place of href
+// (api/cmd/api/assets.go::deferAdminCSS), so a guest does not download
+// light.css. The first entry to an admin path sets href and waits for the
+// load: the public bundle stays applied until then, and the router mounts the
+// admin page only after the swap (see _awaitSection in the route table), so
+// the page has no unstyled flash. A sheet that is already loaded swaps
+// synchronously, before any page component mounts.
 
-const _cssPublic = (document.getElementById("css-public") as HTMLLinkElement | null);
-const _cssLight = (document.getElementById("css-light") as HTMLLinkElement | null);
+const _cssPublic = document.getElementById(
+  "css-public",
+) as HTMLLinkElement | null;
+const _cssLight = document.getElementById(
+  "css-light",
+) as HTMLLinkElement | null;
 
-function _applySection(pathname: string) {
-  const isLight = pathname.startsWith("/light") || pathname === "/setup";
+function _isLightPath(pathname: string) {
+  return pathname.startsWith("/light") || pathname === "/setup";
+}
+
+function _setSection(isLight: boolean) {
   const pubMedia = isLight ? "not all" : "all";
   const lgtMedia = isLight ? "all" : "not all";
   if (_cssPublic && _cssPublic.media !== pubMedia) _cssPublic.media = pubMedia;
@@ -98,40 +111,105 @@ function _applySection(pathname: string) {
   document.documentElement.dataset.section = isLight ? "light" : "public";
 }
 
+// A link with an href at boot was in the document the server sent, so the
+// browser has fetched it (render-blocking on an admin path).
+let _lightLoad: Promise<void> | null =
+  !_cssLight || _cssLight.getAttribute("href") ? Promise.resolve() : null;
+let _lightReady = _lightLoad !== null;
+
+// Starts the download of light.css on the first call. The promise resolves on
+// load or on error: a failed sheet must not keep the admin page from mounting.
+function _loadLightCSS(): Promise<void> {
+  if (_lightLoad) return _lightLoad;
+  const link = _cssLight!;
+  _lightLoad = new Promise<void>((resolve) => {
+    const done = () => {
+      _lightReady = true;
+      resolve();
+    };
+    link.addEventListener("load", done, { once: true });
+    link.addEventListener("error", done, { once: true });
+  });
+  // Keep the sheet off until the swap, so it does not apply over the public page.
+  link.media = "not all";
+  link.href = link.dataset.href || "/assets/css/light.css";
+  return _lightLoad;
+}
+
+let _wantLight = false;
+// Resolves when the section of the last _applySection call is applied.
+let _sectionSwap: Promise<void> = Promise.resolve();
+
+function _applySection(pathname: string) {
+  const isLight = _isLightPath(pathname);
+  _wantLight = isLight;
+  if (!isLight || _lightReady) {
+    _setSection(isLight);
+    _sectionSwap = Promise.resolve();
+    return;
+  }
+  _sectionSwap = _loadLightCSS().then(() => {
+    // A later navigation back to a public path wins.
+    if (_wantLight) _setSection(true);
+  });
+}
+
+// Route loader wrapper: the page module and the section CSS load in parallel,
+// and the page mounts after both are ready.
+function _awaitSection(load: Route["load"]): Route["load"] {
+  return async () => {
+    const [mod] = await Promise.all([load(), _sectionSwap]);
+    return mod;
+  };
+}
+
 // Apply immediately so the initial paint uses the correct bundle.
 _applySection(location.pathname);
 
 // ── Theme ─────────────────────────────────────────────────────────────────
 
-function applyTheme(theme: string | null | undefined) {
-  document.documentElement.setAttribute("data-theme", theme || "auto");
-  setTheme(theme || "auto");
-}
-
 function loadTheme(settings: { default_theme?: string } | null | undefined) {
   // The first-run wizard runs before any setting exists, and setup seeds
   // default_theme: dark (api/internal/api/setup.go) — so render it in the theme
   // the install is about to have, instead of filling in a white form and
-  // landing in a dark admin. Set on the element only, not through applyTheme():
-  // this is a seeded default, not a choice the owner made, so it must not be
-  // written to localStorage as if they had picked it. index.html's inline
-  // bootstrap does the same thing before first paint.
+  // landing in a dark admin. Set on the element only: this is a seeded
+  // default, not a choice the owner made. index.html's inline bootstrap does
+  // the same thing before first paint.
   if (location.pathname === "/setup") {
     document.documentElement.setAttribute("data-theme", "dark");
     return;
   }
-  const saved = localStorage.getItem("theme");
-  applyTheme(saved || settings?.default_theme || "auto");
+  // The stored visitor choice, else the site default. initTheme() does not
+  // write localStorage: only toggleTheme() stores a choice.
+  const theme = initTheme(settings?.default_theme);
+  document.documentElement.setAttribute("data-theme", theme);
 }
 
 onTheme((theme) => {
   document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("theme", theme);
   // Notify components that the theme has changed
   document.dispatchEvent(new CustomEvent("themechange", { detail: { theme } }));
 });
 
 // ── Bootstrap ─────────────────────────────────────────────────────────────
+
+/** localStorage key: set while a user is signed in on this browser. */
+const SIGNED_IN_KEY = "signed-in";
+
+function _signedInHint(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function _rememberSignedIn(user: unknown) {
+  try {
+    if (user) localStorage.setItem(SIGNED_IN_KEY, "1");
+    else localStorage.removeItem(SIGNED_IN_KEY);
+  } catch { /* storage blocked */ }
+}
 
 async function bootstrap() {
   // 0. Init offline sync plugin if enabled
@@ -150,10 +228,13 @@ async function bootstrap() {
 
 
 
-  // 1. Fetch public settings (best-effort — fall back to last cached values).
+  // 1. Public settings. The server puts them in the document
+  // (window.__SETTINGS__, assets.go bootstrapScript), so there is no request.
+  // Without them (an old cached shell), fetch them, and when that fails too,
+  // use the last values that we got.
   let settings = {};
   try {
-    settings = normalizeSettings(await getPublicSettings());
+    settings = normalizeSettings(window.__SETTINGS__ ?? await getPublicSettings());
     localStorage.setItem("settings", JSON.stringify(settings));
   } catch {
     // Offline or server unreachable — use last successfully fetched settings.
@@ -173,13 +254,23 @@ async function bootstrap() {
   loadTheme(settings);
 
   // 3. Check auth session (best-effort — treat network errors as unauthenticated).
+  // The server says in window.__SESSION__ whether the request had a session
+  // cookie. When it had none, the visitor is a guest and /api/auth/me would
+  // only answer 401, so skip it. A guest document stays in the browser cache
+  // for 60 s, so a visitor who signed in after it was cached still gets
+  // `false`; SIGNED_IN_KEY (written below on every user change) catches that
+  // case. A missing flag (an old cached shell) means: ask the server.
   let user = null;
-  try {
-    user = await getMe();
-  } catch {
-    // Offline or server unreachable — proceed as unauthenticated.
+  if (window.__SESSION__ !== false || _signedInHint()) {
+    try {
+      user = await getMe();
+    } catch {
+      // Offline or server unreachable — proceed as unauthenticated.
+    }
   }
   setUser(user);
+  _rememberSignedIn(user);
+  onUser(_rememberSignedIn);
 
   // 3.1 Fetch version info (non-blocking). Admin-only: /api/system/version
   // returns 401 for guests, and that 401 would otherwise resolve after the
@@ -214,7 +305,7 @@ async function bootstrap() {
   onRoute(({ pathname }) => _applySection(pathname));
 
   // 6. Start the router.
-  router.init(routes, {
+  router.init(routes.map((r) => ({ ...r, load: _awaitSection(r.load) })), {
     mountPoint: document.getElementById("app")!,
     authGuard: () => !!getUser(),
     loginPath: "/light/login",

@@ -30,6 +30,7 @@
 
 import { setRoute, setToast } from "./store.ts";
 import { setPageTitle } from "./utils/documentTitle.ts";
+import { notFoundBlock } from "./components/public/NotFound.ts";
 import { subclassHooks, type Component } from "./components/Component.ts";
 import { carryStateToPath, getAtlasLayerState } from "./plugins/tags-atlas/atlasLayerState.ts";
 
@@ -419,6 +420,14 @@ class Router {
     }
     if (!this._mountPoint) return;
 
+    const isLight = window.location.pathname.startsWith("/light");
+    if (!isLight) {
+      // A public page: the shared not-found block, with ways forward.
+      this._mountPoint.textContent = "";
+      this._mountPoint.appendChild(notFoundBlock(body, { heading }));
+      return;
+    }
+
     const wrap = document.createElement("div");
     wrap.className = "error-page";
 
@@ -429,8 +438,7 @@ class Router {
     p.textContent = body;
 
     const link = document.createElement("a");
-    const isLight = window.location.pathname.startsWith("/light");
-    link.href = isLight ? "/light" : "/";
+    link.href = "/light";
     link.textContent = "Go to main";
 
     wrap.append(h1, p, link);

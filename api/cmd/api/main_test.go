@@ -1297,3 +1297,61 @@ func TestParseLogLevel(t *testing.T) {
 		}
 	}
 }
+
+// A guest must not download the admin bundle (light.css, about 190 KB). A
+// public path gets the admin link with data-href in place of href; an admin
+// path keeps the eager href, so its first paint does not change.
+func TestSetupEcho_AdminCSSDeferredOnPublicPaths(t *testing.T) {
+	repo, cfg := newEchoWithRepo(t)
+	seedOwner(t, repo)
+	shell := `<html><head>
+<link id="css-public" rel="stylesheet" href="/assets/css/main.css?v=__BUILD_VERSION__" />
+<link
+    id="css-light"
+    rel="stylesheet"
+    href="/assets/css/light.css?v=__BUILD_VERSION__"
+    media="not all"
+/>
+</head><body></body></html>`
+	if err := os.WriteFile(filepath.Join(cfg.FrontendDir, "index.html"), []byte(shell), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svcs := initServices(&cfg, repo)
+	e := setupEcho(cfg, repo, svcs)
+
+	get := func(path string) string {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec.Body.String()
+	}
+	lightHref := `href="/assets/css/light.css?v=` + cfg.AppVersion + `"`
+	for _, p := range []string{"/", "/search", "/tags/x", "/a/b/c"} {
+		body := get(p)
+		if strings.Contains(body, "\n    "+lightHref) {
+			t.Errorf("%s: admin CSS link keeps its href; body:\n%s", p, body)
+		}
+		if !strings.Contains(body, "data-"+lightHref) {
+			t.Errorf("%s: admin CSS link has no data-href; body:\n%s", p, body)
+		}
+		if !strings.Contains(body, `href="/assets/css/main.css`) {
+			t.Errorf("%s: public CSS link lost its href", p)
+		}
+	}
+	for _, p := range []string{"/light", "/light/posts", "/light/tags/x"} {
+		body := get(p)
+		if !strings.Contains(body, "\n    "+lightHref) || strings.Contains(body, "data-href") {
+			t.Errorf("%s: admin path must keep the eager admin CSS href; body:\n%s", p, body)
+		}
+	}
+}
+
+func TestDeferAdminCSS(t *testing.T) {
+	in := `<link id="css-light" rel="stylesheet" href="/assets/css/light.1234abcd.css" media="not all" /><link id="css-viewer" rel="stylesheet" href="/v.css" />`
+	want := `<link id="css-light" rel="stylesheet" data-href="/assets/css/light.1234abcd.css" media="not all" /><link id="css-viewer" rel="stylesheet" href="/v.css" />`
+	if got := deferAdminCSS(in); got != want {
+		t.Errorf("deferAdminCSS:\n got %s\nwant %s", got, want)
+	}
+	if got := deferAdminCSS(want); got != want {
+		t.Errorf("deferAdminCSS is not idempotent: %s", got)
+	}
+}

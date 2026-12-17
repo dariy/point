@@ -54,6 +54,8 @@ var publicSettingKeys = map[string]bool{
 	// Root-tag dropdown on the site title (public-header plugin); absent = on.
 	"show_title_dropdown": true,
 	"footer_copyright":    true,
+	// Log-in link in the public footer for a signed-out reader; absent = on.
+	"show_login_link": true,
 
 	// Post-list cards play video on hover instead of holding the poster frame.
 	"enable_video_hover_autoplay": true,
@@ -109,18 +111,25 @@ func (h *SettingsHandler) addSecretIsSetFlags(ctx context.Context, settings map[
 	}
 }
 
-func (h *SettingsHandler) GetPublicSettings(c *echo.Context) error {
-	all, err := h.settingsService.GetAllSettings(c.Request().Context())
-	if err != nil {
-		return MapError(err)
-	}
+// PublicSettings returns the subset of all that a guest may read. Both
+// GET /api/settings/public and the HTML bootstrap script (cmd/api
+// bootstrapScript, window.__SETTINGS__) ship this subset, so they stay equal.
+func PublicSettings(all map[string]string) map[string]string {
 	public := make(map[string]string)
 	for k, v := range all {
 		if publicSettingKeys[k] {
 			public[k] = v
 		}
 	}
-	return c.JSON(http.StatusOK, public)
+	return public
+}
+
+func (h *SettingsHandler) GetPublicSettings(c *echo.Context) error {
+	all, err := h.settingsService.GetAllSettings(c.Request().Context())
+	if err != nil {
+		return MapError(err)
+	}
+	return c.JSON(http.StatusOK, PublicSettings(all))
 }
 
 func (h *SettingsHandler) GetSettings(c *echo.Context) error {

@@ -9,10 +9,13 @@
         <meta name="description" content="" />
         <title>Loading…</title>
 
-        <!-- CSS — public and admin bundles both preloaded. The correct bundle is made
+        <!-- CSS — public and admin bundles. The correct bundle is made
        render-blocking by the inline script below; the inactive one uses
-       media="not all" so it is downloaded eagerly but not applied.
-       app.js re-applies _applySection() on every SPA route change. -->
+       media="not all" so it is not applied. On a public path the server
+       renames the admin link's href to data-href (deferAdminCSS in
+       api/cmd/api/assets.go), so a guest does not download the admin CSS.
+       app.js re-applies _applySection() on every SPA route change and sets
+       href from data-href the first time the app enters an admin path. -->
         <link
             id="css-public"
             rel="stylesheet"
@@ -45,7 +48,13 @@
                     var a = document.getElementById("css-public"),
                         b = document.getElementById("css-light");
                     if (a) a.media = "not all";
-                    if (b) b.media = "all";
+                    if (b) {
+                        // An offline navigation gets the cached shell, which
+                        // can be a public one: the admin link has no href.
+                        if (!b.getAttribute("href") && b.dataset.href)
+                            b.href = b.dataset.href;
+                        b.media = "all";
+                    }
                     // First-run wizard: paint it in the theme setup seeds
                     // (dark), before app.js loads. See loadTheme() in app.js.
                     if (p === "/setup")

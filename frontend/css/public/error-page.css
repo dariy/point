@@ -25,3 +25,37 @@
     color: var(--text-secondary);
     margin-bottom: var(--spacing-xl);
 }
+
+/* ===========================
+   Not-found block: ways forward
+   =========================== */
+.not-found .error-message {
+    margin-bottom: var(--spacing-xl);
+}
+
+.not-found-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--spacing-lg);
+    margin-bottom: var(--spacing-xl);
+}
+
+.not-found-search {
+    display: flex;
+    justify-content: center;
+    gap: var(--spacing-sm);
+    max-width: var(--error-message-max-width);
+    margin: 0 auto;
+}
+
+.not-found-search input[type="search"] {
+    flex: 1;
+    min-width: 0;
+    padding: var(--spacing-sm) var(--spacing-md);
+    font-size: var(--font-size-base);
+    color: var(--text-primary);
+    background-color: var(--surface-input);
+    border: var(--border-width) solid var(--border-primary);
+    border-radius: var(--border-radius);
+}

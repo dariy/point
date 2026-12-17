@@ -29,14 +29,13 @@ import { isRevelioOn, setRevelio } from "../../utils/revelio.ts";
 import {
   getNavTags,
   getPagination,
-  getTheme,
   getUser,
   onPagination,
   setTagCloudCache,
-  setTheme,
   setUser,
 } from "../../store.ts";
 import { pluginHost } from "../../core/pluginHost.ts";
+import { toggleTheme } from "../../utils/theme.ts";
 import { ViewContext } from "../../utils/viewContext.ts";
 import {
   getZoom,
@@ -49,7 +48,7 @@ import {
  * Whether the actions drawer behind the sliders button is open.
  *
  * Module-level rather than per-instance: the footer is re-created on every page
- * render, and a drawer the reader opened to reach RSS or revelio should still
+ * render, and a drawer the reader opened to reach the zoom slider or revelio should still
  * be open on the page they land on — closing it on each navigation made those
  * buttons feel like they had to be re-found every time.
  */
@@ -110,7 +109,10 @@ export class PublicFooter extends Component<PublicFooterProps> {
     // About (author link in .footer-copyright), Map and All tags (header
     // buttons) already have canonical entry points elsewhere, so the footer
     // actions only carry what isn't reachable from the chrome: RSS and the
-    // theme toggle (moved here from the header).
+    // theme toggle (moved here from the header). Both stay in sight next to
+    // the sliders button, on the narrow atlas line too; the drawer holds the
+    // zoom slider and the account items. Only when the narrow line still
+    // overflows does _fitLine move RSS into the drawer (the popover there).
     // Zoom slider for mouse users (CSS hides it on touch / non-grid pages).
     // Inverted mapping: sliding right = bigger cards = fewer columns.
     const maxCols = maxZoomCols();
@@ -122,7 +124,7 @@ export class PublicFooter extends Component<PublicFooterProps> {
     const zoomSlider = html`<input type="range" class="footer-zoom" id="footer-zoom" min="1" max="${maxCols}" step="1" value="${maxCols + 1 - zoomCols}" title="Card size" aria-label="Card size">`;
 
     const rssButton = pluginHost.isEnabled("rss")
-      ? html`<a href="/feed.xml" target="_blank" rel="noopener" class="footer-action-btn" title="RSS feed" aria-label="RSS feed">${raw(RSS_SVG)}</a>`
+      ? html`<a href="/feed.xml" target="_blank" rel="noopener" class="footer-action-btn footer-rss" title="RSS feed" aria-label="RSS feed">${raw(RSS_SVG)}</a>`
       : "";
 
     // Revelio (owner only): reveal or conceal everything a guest can't see —
@@ -143,11 +145,15 @@ export class PublicFooter extends Component<PublicFooterProps> {
 
     // When signed in: keep the /light admin entrance link (one-tap to the
     // panel) and add a log out button next to it. When signed out: a single
-    // log in link to the admin app.
+    // log in link to the admin app, unless the admin turned it off with
+    // show_login_link (absent = on). The owner still reaches /light directly.
+    const showLogin = settings.show_login_link !== false && settings.show_login_link !== "false";
     const authButton = getUser()
       ? html`<a href="/light" class="footer-action-btn" title="Admin panel" aria-label="Admin panel">${raw(DASHBOARD_SVG)}</a>
                 <button class="footer-action-btn" id="footer-logout" type="button" title="Log out" aria-label="Log out">${raw(LOGOUT_SVG)}</button>`
-      : html`<a href="/light" class="footer-action-btn" title="Log in" aria-label="Log in">${raw(LOGIN_SVG)}</a>`;
+      : showLogin
+        ? html`<a href="/light" class="footer-action-btn" title="Log in" aria-label="Log in">${raw(LOGIN_SVG)}</a>`
+        : "";
 
     return html`
       <footer class="site-footer">
@@ -164,12 +170,12 @@ export class PublicFooter extends Component<PublicFooterProps> {
                 <div class="footer-menu">
                   <div class="footer-sliding-actions${drawerOpen ? " is-expanded" : ""}">
                     ${zoomSlider}
-                    ${rssButton}
                     ${revelioButton}
                     ${authButton}
                   </div>
-                  ${themeToggle}
                 </div>
+                ${rssButton}
+                ${themeToggle}
                 <button class="footer-action-btn footer-slider-btn" id="footer-slider-btn" type="button" aria-label="Toggle actions" title="More Actions" aria-expanded="false">
                   ${raw(SLIDERS_SVG)}
                 </button>
@@ -223,13 +229,14 @@ export class PublicFooter extends Component<PublicFooterProps> {
 
     // Theme toggle (moved here from the header; always visible in the footer).
     this.$("#theme-toggle")?.addEventListener("click", () => {
-      const current = getTheme() || "auto";
-      setTheme(current === "dark" ? "light" : "dark");
+      toggleTheme();
     });
 
     // On a wide line the button slides the drawer open beside it. On the narrow
-    // atlas line (.footer-menu is not display: contents there) the drawer and
-    // the theme toggle are a popover above the button.
+    // atlas line (.footer-menu is not display: contents there) the drawer is a
+    // popover above the button. RSS and the theme toggle are outside
+    // .footer-menu, so they stay in the line on both (see _fitLine for the one
+    // case where RSS moves into the popover).
     const actions = this.$(".footer-actions");
     const sliderBtn = this.$("#footer-slider-btn");
     const menu = this.$(".footer-menu");
@@ -298,18 +305,37 @@ export class PublicFooter extends Component<PublicFooterProps> {
    * Mark the footer narrow when the viewport is a narrow portrait one, or when
    * the full line (copyright, paginator, every action) does not fit. CSS uses
    * `.is-narrow` only on the one-line atlas footer (css/public/footer.css):
-   * there it hides the copyright and folds the actions into the popover.
-   * The class comes off for the measurement, so the full line is what is
-   * measured and the result does not flip back and forth.
+   * there it hides the copyright and folds the drawer into the popover.
+   *
+   * RSS and the theme toggle stay in the narrow line. If the narrow line still
+   * overflows (a phone in portrait with the paginator), RSS moves into the
+   * drawer, so it shows in the popover. The theme toggle never leaves the line
+   * (user, 2026-12-17, p-guest-ux-rz5ad.9).
+   *
+   * Each call starts from the full line (no class, RSS before the theme
+   * toggle), so the result does not flip back and forth.
    */
   _fitLine() {
     const footer = this.$(".site-footer");
     const content = this.$(".footer-content");
     if (!footer || !content) return;
+    const rss = this.$(".footer-rss");
+    const toggle = this.$("#theme-toggle");
     footer.classList.remove("is-narrow");
-    const narrow = window.matchMedia?.(NARROW_QUERY).matches
-      || content.scrollWidth > content.clientWidth + 1;
+    if (rss && toggle && rss.nextElementSibling !== toggle) toggle.before(rss);
+    // On the narrow line the copyright shrinks with an ellipsis (footer.css)
+    // instead of pushing the buttons out, so a cut copyright is an overflow too.
+    const copyright = this.$(".footer-copyright");
+    const cut = (el: HTMLElement | null) => !!el && el.scrollWidth > el.clientWidth + 1;
+    const overflows = () => cut(content) || cut(copyright);
+    const narrow = window.matchMedia?.(NARROW_QUERY).matches || overflows();
     footer.classList.toggle("is-narrow", narrow);
+    if (!narrow || !rss) return;
+    // The popover exists only where CSS gives .footer-menu a box (the atlas
+    // line); elsewhere the drawer slides open in the line and RSS stays put.
+    const menu = this.$(".footer-menu");
+    if (!menu || getComputedStyle(menu).display === "contents") return;
+    if (overflows()) this.$(".footer-sliding-actions")?.append(rss);
   }
 
   /**

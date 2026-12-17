@@ -8,8 +8,10 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -347,6 +349,73 @@ func TestShellCacheabilityFollowsTheViewer(t *testing.T) {
 	}
 }
 
+// bootstrapGlobal returns the JSON that the served bootstrap script assigns to
+// window.<name>.
+func bootstrapGlobal(t *testing.T, rec *httptest.ResponseRecorder, name string) string {
+	t.Helper()
+	m := inlineBootstrapRe.FindStringSubmatch(rec.Body.String())
+	if m == nil {
+		t.Fatalf("no bootstrap script in served HTML:\n%s", rec.Body.String())
+	}
+	for _, part := range strings.Split(m[1], ";window.") {
+		if v, ok := strings.CutPrefix(strings.TrimPrefix(part, "window."), name+"="); ok {
+			return strings.TrimSuffix(v, ";")
+		}
+	}
+	t.Fatalf("bootstrap script has no window.%s: %s", name, m[1])
+	return ""
+}
+
+// The bootstrap script carries the public settings and a session flag, so the
+// SPA does not fetch /api/settings/public, and a guest does not call
+// /api/auth/me. The settings must be the guest-safe subset (equal to the public
+// endpoint), because a guest document is cached and shared. The flag is false
+// on every cached (guest) document and true only on a private one.
+func TestBootstrapCarriesSettingsAndSession(t *testing.T) {
+	env, get := seoFixture(t)
+
+	pub := get("/api/settings/public")
+	if pub.Code != http.StatusOK {
+		t.Fatalf("GET /api/settings/public = %d", pub.Code)
+	}
+	var want map[string]string
+	if err := json.Unmarshal(pub.Body.Bytes(), &want); err != nil {
+		t.Fatal(err)
+	}
+	if want["blog_title"] != "Field Notes" {
+		t.Fatalf("fixture: public settings have no blog_title: %v", want)
+	}
+
+	for _, path := range []string{"/", "/posts/anything", "/light/tags/travel"} {
+		t.Run("guest "+path, func(t *testing.T) {
+			rec := get(path)
+			assertBootstrap(t, rec, services.DefaultThumbnailGeneration)
+			var got map[string]string
+			if err := json.Unmarshal([]byte(bootstrapGlobal(t, rec, "__SETTINGS__")), &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("__SETTINGS__ differs from /api/settings/public:\n got %v\nwant %v", got, want)
+			}
+			if s := bootstrapGlobal(t, rec, "__SESSION__"); s != "false" {
+				t.Errorf("guest __SESSION__ = %s, want false", s)
+			}
+		})
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: "session", Value: "whatever"})
+	rec := httptest.NewRecorder()
+	env.e.ServeHTTP(rec, req)
+	assertBootstrap(t, rec, services.DefaultThumbnailGeneration)
+	if s := bootstrapGlobal(t, rec, "__SESSION__"); s != "true" {
+		t.Errorf("signed-in __SESSION__ = %s, want true", s)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
+		t.Errorf("a document with __SESSION__=true must not be shared: Cache-Control = %q", got)
+	}
+}
+
 // The shell ships a blank <meta name="description"> for the SPA to fill in after
 // it boots. A crawler reads the first description element it finds, so an
 // injected one queued up behind the blank is the same as no description at all.
@@ -409,10 +478,12 @@ func TestPrerenderNormalisesTheDescription(t *testing.T) {
 	}
 }
 
-// The admin section is not part of the public site and describes nothing.
+// The admin section is not part of the public site and describes nothing. The
+// bootstrap script carries the public settings (blog_title too) for the SPA,
+// so it is cut out before the check: it is data, not a description.
 func TestPrerenderSkipsAdminSection(t *testing.T) {
 	_, get := seoFixture(t)
-	body := get("/light/posts").Body.String()
+	body := inlineBootstrapRe.ReplaceAllString(get("/light/posts").Body.String(), "")
 	mustNotContain(t, body, "og:title", "canonical", "Field Notes")
 }
 

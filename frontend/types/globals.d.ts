@@ -76,6 +76,10 @@ interface Window {
   __MEDIA__?: MediaBootstrap;
   /** Injected per-request by the server. */
   __PLUGINS__?: PluginManifestEntry[];
+  /** Injected per-request by the server: the public settings. */
+  __SETTINGS__?: Record<string, string>;
+  /** Injected per-request by the server: the request had a session cookie. */
+  __SESSION__?: boolean;
   /** Set by the demo build only (demo/), gating writes in the UI. */
   __DEMO__?: boolean;
   /** Written by the comments plugin for the remark42 embed to read on load. */

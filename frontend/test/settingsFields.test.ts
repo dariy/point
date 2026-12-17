@@ -35,11 +35,12 @@ describe('settingsFields', () => {
   });
 
   test('a toggle is a checkbox pill; a default-on key with no value is checked', () => {
-    const el = form(['enable_comments', 'remark_simple_view', 'show_exif', 'enable_x'], { enable_comments: '1', show_exif: 'false', enable_x: true });
+    const el = form(['enable_comments', 'remark_simple_view', 'show_login_link', 'show_exif', 'enable_x'], { enable_comments: '1', show_exif: 'false', enable_x: true });
     const box = (k: string) => must(el.querySelector<HTMLInputElement>(`input[name="${k}"]`));
     assert.equal(box('enable_comments').type, 'checkbox');
     assert.ok(box('enable_comments').checked);
     assert.ok(box('remark_simple_view').checked, 'never saved: on, as the backend reads it');
+    assert.ok(box('show_login_link').checked, 'never saved: on, as the footer reads it');
     assert.ok(!box('show_exif').checked);
     assert.ok(box('enable_x').checked);
     assert.match(el.textContent ?? '', /Simple view \(minimal widget UI\)/);

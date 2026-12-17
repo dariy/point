@@ -193,8 +193,8 @@ func serveSimplifiedMedia(storagePath string, assets func() *assetSnapshot, repo
 		monthInt, monthErr := strconv.Atoi(month)
 		if yearErr != nil || monthErr != nil || yearInt < 1000 || yearInt > 9999 || monthInt < 1 || monthInt > 12 {
 			if a := assets(); a.Shell != "" {
-				script, hash := bootstrapScript(c.Request().Context(), settings, a.ChunkMap, a.CSSMap)
-				htmlStr := strings.Replace(a.Shell, "</head>", script+"\n</head>", 1)
+				script, hash := bootstrapScript(c.Request().Context(), settings, a.ChunkMap, a.CSSMap, hasSession(c))
+				htmlStr := strings.Replace(shellForPath(a.Shell, c.Request().URL.Path), "</head>", script+"\n</head>", 1)
 
 				csp := c.Response().Header().Get("Content-Security-Policy")
 				csp = strings.Replace(csp, "script-src", "script-src 'sha256-"+hash+"'", 1)
