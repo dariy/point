@@ -43,6 +43,15 @@ targeted consistency and legibility.
   middle of its name. FTS5 query syntax typed into the box (`"`, `*`, `OR`, `NEAR`)
   is treated as literal text, not as operators. See
   `api/internal/repository/queries_posts.go` (`ftsMatchQuery`) and `api/sql/schema.sql`.
+- **Scoped search**: a search from a tag page keeps the tag. The header search calls
+  `ViewContext.update({ query })`, and `ViewContext.toUrl` gives `/search?q=…&tag=…`.
+  `SearchPage` sends `tag` to the posts query and shows "… in <tag>" in the title. The
+  breadcrumbs show the tag path and then the query as a facet crumb; a click on a tag
+  crumb leaves the search. The placeholder reads "Search <tag>...".
+- **Search typeahead** (`PublicHeader.ts::_showTypeahead`): from two characters, after
+  a 300 ms pause, it shows matching posts and tags (scoped to the current tag). An empty
+  focused box shows the recent searches (`_saveRecentSearch`, `_showRecentSearches`,
+  kept in `localStorage`).
 - **Responsive matrix**: em-based breakpoints plus pointer/orientation axes;
   `--content-max-width: clamp(75rem, 90vw, 112rem)` (`frontend/css/public/tokens.css`)
   — grids grow to 4–5 columns on ultrawide while prose stays at the narrow reading
@@ -62,16 +71,16 @@ targeted consistency and legibility.
 
 ## Not (yet) implemented from the proposal
 
-- **Filter chips row** (removable facet chips + "Clear all · N posts" between header
-  and content, `aria-live`) — the context model supports it; the chrome doesn't exist.
-- **Scoped search** (`/search?q=…&tag=…` carrying the current tag as a removable chip).
-- **Search typeahead** with recent searches.
 - Post-page side rail + figure breakout on ultrawide; visible immersive/article mode
   toggle.
 
 ## Considered and rejected
 
 - Infinite scroll (breaks URLs, footer, position memory).
+- **Filter chips row** (removable facet chips + "Clear all · N posts" between header
+  and content). It was built (1ab3940f) and then removed on purpose in the header
+  redesign (f6f3c896, `FilterChipsRow.js` deleted). The breadcrumbs carry the tag, year
+  and query context now. Do not add it again.
 - Multi-tag AND/OR filter UI — deferred, not rejected; needs API support and fights
   the distraction-free goal.
 - Mega-menu header; masonry grid (scan order, layout shift); SSR for SEO (orthogonal —
