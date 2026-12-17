@@ -276,9 +276,11 @@ body.grid-zoomable .footer-zoom {
     }
 }
 
-/* The drawer and the theme toggle share one wrapper, so the narrow atlas line
-   can show them as one popover. Everywhere else the wrapper has no box, and
-   `order` keeps the old row: drawer, slider button, theme toggle. */
+/* The drawer, RSS and the theme toggle share one wrapper, so the narrow atlas
+   line can show them as one popover. Everywhere else the wrapper has no box,
+   and `order` sets the row: drawer, slider button, RSS, theme toggle. RSS and
+   the theme toggle stay outside the drawer, so a guest sees them without a
+   click. */
 .footer-menu {
     display: contents;
 }
@@ -287,8 +289,12 @@ body.grid-zoomable .footer-zoom {
     order: 1;
 }
 
-.footer-menu .theme-toggle {
+.footer-menu > .footer-action-btn {
     order: 2;
+}
+
+.footer-menu .theme-toggle {
+    order: 3;
 }
 
 /* The atlas layer: in `mapList`, `map` and during a drag the footer is the
@@ -350,7 +356,7 @@ body[data-atlas-side]:is([data-atlas-layer="mapList"]:not([data-atlas-drag-targe
 
 /* The narrow line (PublicFooter._fitLine sets .is-narrow): the copyright goes
    first when the paginator shows, and the actions fold into the slider button.
-   The button opens the drawer and the theme toggle as a popover above it. */
+   The button opens the drawer, RSS and the theme toggle as a popover above it. */
 :is(body[data-atlas-layer="mapList"]:not([data-atlas-drag-target]), body[data-atlas-drag-target="mapList"]) .site-footer.is-narrow:has(.footer-pagination .pagination) .footer-copyright {
     display: none;
 }

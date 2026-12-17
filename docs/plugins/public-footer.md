@@ -5,6 +5,25 @@
 Renders the public site's footer. A thin wrapper around the shared `PublicFooter`
 component; disabling the plugin removes the footer from every public page.
 
+## The action buttons
+
+The right end of the footer holds these buttons, from left to right:
+
+| Button | Who sees it | Where |
+|---|---|---|
+| More Actions (sliders icon) | Everyone | Always in sight. Opens the drawer. |
+| RSS feed (`/feed.xml`) | Everyone, when the `rss` plugin is on | Always in sight, next to the theme toggle |
+| Theme toggle | Everyone | Always in sight |
+
+The drawer opens to the left of the sliders button. It holds:
+
+- the card-size slider (grid pages only),
+- revelio (signed-in owner only),
+- the admin panel link and log out (signed in), or the log-in link (signed out).
+
+On the narrow atlas line (`.is-narrow`, set by `PublicFooter._fitLine`), the drawer, RSS and the
+theme toggle fold into one popover above the sliders button.
+
 ## The copyright line
 
 `footer_copyright` (Settings) is a template. Blank falls back to
@@ -21,4 +40,4 @@ Everything else is literal text and is escaped, so raw HTML in the field shows
 as visible markup rather than becoming an element. An href that is neither
 http(s) nor a site-relative path — `javascript:`, `data:`, protocol-relative
 `//host` — is not linked; the line renders as the `[text](url)` the admin typed.
-`frontend/test/publicFooter.test.js` covers each of those.
+`frontend/test/publicFooter.test.ts` covers each of those.

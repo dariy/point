@@ -48,7 +48,7 @@ import {
  * Whether the actions drawer behind the sliders button is open.
  *
  * Module-level rather than per-instance: the footer is re-created on every page
- * render, and a drawer the reader opened to reach RSS or revelio should still
+ * render, and a drawer the reader opened to reach the zoom slider or revelio should still
  * be open on the page they land on — closing it on each navigation made those
  * buttons feel like they had to be re-found every time.
  */
@@ -109,7 +109,9 @@ export class PublicFooter extends Component<PublicFooterProps> {
     // About (author link in .footer-copyright), Map and All tags (header
     // buttons) already have canonical entry points elsewhere, so the footer
     // actions only carry what isn't reachable from the chrome: RSS and the
-    // theme toggle (moved here from the header).
+    // theme toggle (moved here from the header). Both stay in sight next to
+    // the sliders button; the drawer holds the zoom slider and the account
+    // items.
     // Zoom slider for mouse users (CSS hides it on touch / non-grid pages).
     // Inverted mapping: sliding right = bigger cards = fewer columns.
     const maxCols = maxZoomCols();
@@ -163,10 +165,10 @@ export class PublicFooter extends Component<PublicFooterProps> {
                 <div class="footer-menu">
                   <div class="footer-sliding-actions${drawerOpen ? " is-expanded" : ""}">
                     ${zoomSlider}
-                    ${rssButton}
                     ${revelioButton}
                     ${authButton}
                   </div>
+                  ${rssButton}
                   ${themeToggle}
                 </div>
                 <button class="footer-action-btn footer-slider-btn" id="footer-slider-btn" type="button" aria-label="Toggle actions" title="More Actions" aria-expanded="false">

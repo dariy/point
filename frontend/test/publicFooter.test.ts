@@ -145,3 +145,40 @@ describe('PublicFooter revelio toggle', () => {
     setRevelio(true);
   });
 });
+
+/**
+ * RSS sits next to the theme toggle, outside the "More Actions" drawer, so a
+ * guest sees it without a click. The drawer keeps the zoom slider and the
+ * account items.
+ */
+describe('PublicFooter RSS button', () => {
+  let PublicFooter: typeof import('../src/plugins/public-footer/PublicFooter.ts').PublicFooter;
+  let setUser: typeof import('../src/store.ts').setUser;
+  let pluginHost: typeof import('../src/core/pluginHost.ts').pluginHost;
+
+  before(async () => {
+    ({ PublicFooter } = await import('../src/plugins/public-footer/PublicFooter.ts'));
+    ({ setUser } = await import('../src/store.ts'));
+    ({ pluginHost } = await import('../src/core/pluginHost.ts'));
+  });
+
+  const render = () => String(new PublicFooter(mock<HTMLElement>({}), { settings: {} }).render());
+  /** The HTML of the drawer, up to its closing tag (it has no nested divs). */
+  const drawer = (html: string) => html.match(/<div class="footer-sliding-actions[^"]*">([\s\S]*?)<\/div>/)?.[1] ?? '';
+
+  test('a guest sees RSS outside the drawer, before the theme toggle', () => {
+    setUser(null);
+    pluginHost.init([{ id: 'rss', type: 'service' }]);
+    const html = render();
+    assert.match(html, /href="\/feed.xml"/);
+    assert.ok(!drawer(html).includes('/feed.xml'), 'RSS is not in the drawer');
+    assert.ok(drawer(html).includes('footer-zoom'), 'the zoom slider stays in the drawer');
+    assert.ok(html.indexOf('/feed.xml') < html.indexOf('id="theme-toggle"'), 'RSS comes before the theme toggle');
+  });
+
+  test('with the rss plugin off there is no RSS button', () => {
+    setUser(null);
+    pluginHost.init([]);
+    assert.ok(!render().includes('/feed.xml'));
+  });
+});
