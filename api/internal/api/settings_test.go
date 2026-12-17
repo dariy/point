@@ -35,6 +35,18 @@ func TestSettingsHandler_GetPublicSettings(t *testing.T) {
 	}
 }
 
+// The public footer reads show_login_link for a signed-out reader, so a guest
+// must get it from the public subset (and from the bootstrap script).
+func TestPublicSettings_ShowLoginLink(t *testing.T) {
+	got := PublicSettings(map[string]string{"show_login_link": "false", "_secret_key": "x"})
+	if got["show_login_link"] != "false" {
+		t.Errorf("show_login_link = %q, want %q", got["show_login_link"], "false")
+	}
+	if _, ok := got["_secret_key"]; ok {
+		t.Error("a non-public key leaked into the public subset")
+	}
+}
+
 func TestSettingsHandler_GetSettings_SecretKeysAbsent(t *testing.T) {
 	repo := setupTestDB(t)
 	defer func() { _ = repo.Close() }()

@@ -21,6 +21,10 @@ The drawer opens to the left of the sliders button. It holds:
 - revelio (signed-in owner only),
 - the admin panel link and log out (signed in), or the log-in link (signed out).
 
+The log-in link has a setting: `show_login_link` (Plugins → Public Footer → Settings). It is on when
+it was never saved. When it is off, a signed-out reader sees no log-in link. The owner goes to
+`/light` directly. The signed-in items (admin panel, log out) do not change.
+
 On the narrow atlas line (`.is-narrow`, set by `PublicFooter._fitLine`), the drawer, RSS and the
 theme toggle fold into one popover above the sliders button.
 

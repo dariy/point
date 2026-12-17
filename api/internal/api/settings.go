@@ -54,6 +54,8 @@ var publicSettingKeys = map[string]bool{
 	// Root-tag dropdown on the site title (public-header plugin); absent = on.
 	"show_title_dropdown": true,
 	"footer_copyright":    true,
+	// Log-in link in the public footer for a signed-out reader; absent = on.
+	"show_login_link": true,
 
 	// Post-list cards play video on hover instead of holding the poster frame.
 	"enable_video_hover_autoplay": true,

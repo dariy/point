@@ -182,3 +182,44 @@ describe('PublicFooter RSS button', () => {
     assert.ok(!render().includes('/feed.xml'));
   });
 });
+
+/**
+ * show_login_link: the admin can hide the log-in link from signed-out
+ * readers. Absent means on, so a site that never saved it keeps the link.
+ * The owner's own items (admin panel, log out) never depend on it.
+ */
+describe('PublicFooter log-in link setting', () => {
+  let PublicFooter: typeof import('../src/plugins/public-footer/PublicFooter.ts').PublicFooter;
+  let setUser: typeof import('../src/store.ts').setUser;
+
+  before(async () => {
+    ({ PublicFooter } = await import('../src/plugins/public-footer/PublicFooter.ts'));
+    ({ setUser } = await import('../src/store.ts'));
+  });
+
+  const render = (settings: StoreSettings) => String(new PublicFooter(mock<HTMLElement>({}), { settings }).render());
+
+  test('a guest sees the log-in link when the setting is absent or on', () => {
+    setUser(null);
+    for (const settings of [{}, { show_login_link: true }, { show_login_link: 'true' }]) {
+      assert.match(render(settings), /aria-label="Log in"/, JSON.stringify(settings));
+    }
+  });
+
+  test('a guest does not see the log-in link when the setting is off', () => {
+    setUser(null);
+    for (const value of [false, 'false']) {
+      const html = render({ show_login_link: value });
+      assert.ok(!html.includes('aria-label="Log in"'), `off for ${JSON.stringify(value)}`);
+      assert.ok(!html.includes('title="Log in"'), 'no log-in button');
+    }
+  });
+
+  test('the owner keeps the admin panel link and log out with the setting off', () => {
+    setUser(mock<User>({ id: 1 }));
+    const html = render({ show_login_link: 'false' });
+    assert.match(html, /aria-label="Admin panel"/);
+    assert.match(html, /id="footer-logout"/);
+    setUser(null);
+  });
+});

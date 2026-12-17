@@ -102,7 +102,7 @@ const PLUGIN_SETTINGS: Record<string, { keys?: string[]; sections?: string[] }> 
   "simple-post-list": { keys: ["enable_video_hover_autoplay"], sections: ["rebuild-thumbnails"] },
   "dynamic-post-list": { keys: ["enable_video_hover_autoplay"], sections: ["rebuild-thumbnails"] },
   "public-header": { keys: ["show_title_dropdown"] },
-  "public-footer": { keys: ["footer_copyright"] },
+  "public-footer": { keys: ["footer_copyright", "show_login_link"] },
   backups: { sections: ["backups"] },
   passkeys: { sections: ["passkeys"] },
   "api-keys": { sections: ["api-keys"] },

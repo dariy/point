@@ -144,11 +144,15 @@ export class PublicFooter extends Component<PublicFooterProps> {
 
     // When signed in: keep the /light admin entrance link (one-tap to the
     // panel) and add a log out button next to it. When signed out: a single
-    // log in link to the admin app.
+    // log in link to the admin app, unless the admin turned it off with
+    // show_login_link (absent = on). The owner still reaches /light directly.
+    const showLogin = settings.show_login_link !== false && settings.show_login_link !== "false";
     const authButton = getUser()
       ? html`<a href="/light" class="footer-action-btn" title="Admin panel" aria-label="Admin panel">${raw(DASHBOARD_SVG)}</a>
                 <button class="footer-action-btn" id="footer-logout" type="button" title="Log out" aria-label="Log out">${raw(LOGOUT_SVG)}</button>`
-      : html`<a href="/light" class="footer-action-btn" title="Log in" aria-label="Log in">${raw(LOGIN_SVG)}</a>`;
+      : showLogin
+        ? html`<a href="/light" class="footer-action-btn" title="Log in" aria-label="Log in">${raw(LOGIN_SVG)}</a>`
+        : "";
 
     return html`
       <footer class="site-footer">
