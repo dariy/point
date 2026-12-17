@@ -18,6 +18,7 @@ import { clearAtlasOpen } from '../../utils/atlasReturn.ts';
 import { enterImmersive, exitImmersive, decodeImmersiveHash, immersiveNavTargets } from '../../utils/immersiveNav.ts';
 import { isSlideshowRunning } from '../../plugins/slideshow/Slideshow.ts';
 import { X_SVG } from '../../utils/icons.ts';
+import { notFoundBlock } from '../../components/public/NotFound.ts';
 
 import type { PageProps } from '../../router.ts';
 import type { Post, PostStub } from '../../api/posts.ts';
@@ -43,6 +44,7 @@ export default class PostPage extends Component<PageProps> {
       post: null,
       nav: null,
       error: null,
+      notFound: false,
       forceImmersive: false,
       startIndex: 0
     };
@@ -78,6 +80,16 @@ export default class PostPage extends Component<PageProps> {
           <div id="footer-mount"></div>
         </div>`;
     }
+    if (error && this.state.notFound) {
+      return html`
+        <div class="site-wrapper">
+          <div id="header-mount"></div>
+          <main class="site-main">
+            <div id="not-found-mount"></div>
+          </main>
+          <div id="footer-mount"></div>
+        </div>`;
+    }
     if (error) {
       return html`
         <div class="site-wrapper">
@@ -100,6 +112,9 @@ export default class PostPage extends Component<PageProps> {
       </div>`;
   }
   afterRender() {
+    // The not-found block is built with DOM methods: put it in its mount.
+    const notFoundMount = this.$('#not-found-mount');
+    if (notFoundMount) notFoundMount.replaceWith(notFoundBlock(this.state.error));
     const settings = getSettings() || {};
     const navTags = getNavTags() || [];
     const {
@@ -328,7 +343,7 @@ export default class PostPage extends Component<PageProps> {
       this._children.push(this._contentChild);
     }
   }
-  _showContentError(msg: string) {
+  _showContentError(msg: string, notFound = false) {
     clearTimeout(this._spinnerTimer);
     const contentEl = this.container.querySelector('#content-mount');
     if (contentEl) {
@@ -337,12 +352,16 @@ export default class PostPage extends Component<PageProps> {
         this._children = this._children.filter(c => c !== this._contentChild);
         this._contentChild = null;
       }
-      const p = document.createElement('p');
-      p.className = 'error-message';
-      p.setAttribute('role', 'alert');
-      p.textContent = msg;
       contentEl.textContent = '';
-      contentEl.appendChild(p);
+      if (notFound) {
+        contentEl.appendChild(notFoundBlock(msg));
+      } else {
+        const p = document.createElement('p');
+        p.className = 'error-message';
+        p.setAttribute('role', 'alert');
+        p.textContent = msg;
+        contentEl.appendChild(p);
+      }
       if (this.state.forceImmersive) {
         const btn = document.createElement('button');
         btn.className = 'lightbox-close';
@@ -397,7 +416,8 @@ export default class PostPage extends Component<PageProps> {
     if (!slug) {
       if (isInPlaceUpdate) this._showContentError('Invalid post URL.');else this.setState({
         loading: false,
-        error: 'Invalid post URL.'
+        error: 'Invalid post URL.',
+        notFound: false
       });
       return;
     }
@@ -462,12 +482,14 @@ export default class PostPage extends Component<PageProps> {
     } catch (e) {
       const err = e as { status?: number; message?: string };
       if (this._unmounted || version !== this._loadVersion) return;
-      const msg = err.status === 404 ? 'Post not found.' : err.message || 'Failed to load post.';
-      if (isInPlaceUpdate) this._showContentError(msg);else this.setState({
+      const notFound = err.status === 404;
+      const msg = notFound ? 'Post not found.' : err.message || 'Failed to load post.';
+      if (isInPlaceUpdate) this._showContentError(msg, notFound);else this.setState({
         loading: false,
         post: null,
         nav: null,
-        error: msg
+        error: msg,
+        notFound
       });
     }
   }
