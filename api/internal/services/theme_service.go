@@ -358,7 +358,8 @@ func (s *ThemeService) UpdateCustomCSS(ctx context.Context, css string) ([]strin
 }
 
 // ThemeCSS returns the CSS that theme.css would hold if the named theme were
-// active: the theme file plus the system custom CSS. The style picker uses it
+// active: the theme file plus the system custom CSS, with the dark rules also
+// copied for `auto` on a dark OS (mirrorAutoDark). The style picker uses it
 // to preview a preset without saving it.
 func (s *ThemeService) ThemeCSS(ctx context.Context, name string) ([]byte, error) {
 	normalizedName, err := s.normalizeAndValidateThemeName(name)
@@ -384,7 +385,8 @@ func (s *ThemeService) composeThemeCSS(ctx context.Context, theme Theme) ([]byte
 		data = append(data, []byte("\n\n/* System Custom CSS */\n")...)
 		data = append(data, []byte(customCSS)...)
 	}
-	return data, nil
+	// `auto` follows the OS: copy each dark rule for auto on a dark OS.
+	return []byte(mirrorAutoDark(string(data))), nil
 }
 
 func (s *ThemeService) SyncActiveTheme(ctx context.Context) error {

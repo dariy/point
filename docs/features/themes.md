@@ -23,7 +23,12 @@ owned by `ThemeService` (`api/internal/services/theme_service.go`).
   (That file is generated — never edit it; see `scripts/build-css.sh` rules.)
 - **Modes**: light / dark / auto (`prefers-color-scheme`), with a visitor-facing
   toggle persisted in localStorage overriding auto. Theme CSS targets
-  `[data-theme="light"|"dark"]`; the server detects whether the active theme has a
+  `[data-theme="light"|"dark"]`. For `auto`, each `[data-theme="dark"]` rule is copied
+  as a `[data-theme="auto"]` rule inside `@media (prefers-color-scheme: dark)`: the
+  theme service does it when it writes theme.css (`theme_auto_dark.go::mirrorAutoDark`),
+  and `scripts/build-css.sh` does it for the bundles (`scripts/css-auto-dark.ts`). One
+  shared `toggleTheme()` (`frontend/src/utils/theme.ts`) resolves `auto` against the OS
+  and sets the opposite, so the first click always changes the page. The server detects whether the active theme has a
   dark variant by the presence of `[data-theme="dark"]` rules (cached in
   `ThemeService.darkModeCache` until restart).
 - **Admin**: `/light/themes` (ThemesPage) lists, previews, and activates themes; blog

@@ -29,14 +29,13 @@ import { isRevelioOn, setRevelio } from "../../utils/revelio.ts";
 import {
   getNavTags,
   getPagination,
-  getTheme,
   getUser,
   onPagination,
   setTagCloudCache,
-  setTheme,
   setUser,
 } from "../../store.ts";
 import { pluginHost } from "../../core/pluginHost.ts";
+import { toggleTheme } from "../../utils/theme.ts";
 import { ViewContext } from "../../utils/viewContext.ts";
 import {
   getZoom,
@@ -223,8 +222,7 @@ export class PublicFooter extends Component<PublicFooterProps> {
 
     // Theme toggle (moved here from the header; always visible in the footer).
     this.$("#theme-toggle")?.addEventListener("click", () => {
-      const current = getTheme() || "auto";
-      setTheme(current === "dark" ? "light" : "dark");
+      toggleTheme();
     });
 
     // On a wide line the button slides the drawer open beside it. On the narrow

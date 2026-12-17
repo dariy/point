@@ -58,7 +58,8 @@ import type { MediaViewerProps } from '../../components/shared/MediaViewer.ts';
 import { MediaViewer } from '../../components/shared/MediaViewer.ts';
 import type { PostStub } from '../../api/posts.ts';
 import { html, setHTML, linkify, raw, sharePost, navigate } from '../../utils/helpers.ts';
-import { getNavTags, getSettings, getTheme, getUser, setTheme } from '../../store.ts';
+import { getNavTags, getSettings, getUser } from '../../store.ts';
+import { toggleTheme } from '../../utils/theme.ts';
 import { pluginHost } from '../../core/pluginHost.ts';
 import { ViewContext } from '../../utils/viewContext.ts';
 import { renderTagLink, buildTagIndex, parseTagUrl, postGeoTag } from '../../utils/tagLinks.ts';
@@ -495,8 +496,7 @@ export class ImmersiveSheetViewer extends MediaViewer {
     });
     this.on(this.$('.immersive-sheet-theme'), 'click', e => {
       e.stopPropagation();
-      const current = getTheme() || 'auto';
-      setTheme(current === 'dark' ? 'light' : 'dark');
+      toggleTheme();
     });
   }
 
