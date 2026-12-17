@@ -5,8 +5,8 @@
  *   <script type="module" src="/assets/js/app.js">
  *
  * Responsibilities:
- *   1. Load public blog settings into the store.
- *   2. Check for an active session (GET /api/auth/me).
+ *   1. Load public blog settings into the store (window.__SETTINGS__, else fetch).
+ *   2. Check for an active session (GET /api/auth/me; a guest skips it).
  *   3. Apply the saved theme.
  *   4. Mount the ToastContainer.
  *   5. Define all routes and start the router.
@@ -16,6 +16,7 @@ import { setAtlasLayerState } from "./plugins/tags-atlas/atlasLayerState.ts";
 import {
   getSettings,
   getUser,
+  onUser,
   onRoute,
   onTheme,
   setAppVersion,
@@ -192,6 +193,24 @@ onTheme((theme) => {
 
 // ── Bootstrap ─────────────────────────────────────────────────────────────
 
+/** localStorage key: set while a user is signed in on this browser. */
+const SIGNED_IN_KEY = "signed-in";
+
+function _signedInHint(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function _rememberSignedIn(user: unknown) {
+  try {
+    if (user) localStorage.setItem(SIGNED_IN_KEY, "1");
+    else localStorage.removeItem(SIGNED_IN_KEY);
+  } catch { /* storage blocked */ }
+}
+
 async function bootstrap() {
   // 0. Init offline sync plugin if enabled
   const offlineEntry = pluginHost._byId.get("offline-sync");
@@ -209,10 +228,13 @@ async function bootstrap() {
 
 
 
-  // 1. Fetch public settings (best-effort — fall back to last cached values).
+  // 1. Public settings. The server puts them in the document
+  // (window.__SETTINGS__, assets.go bootstrapScript), so there is no request.
+  // Without them (an old cached shell), fetch them, and when that fails too,
+  // use the last values that we got.
   let settings = {};
   try {
-    settings = normalizeSettings(await getPublicSettings());
+    settings = normalizeSettings(window.__SETTINGS__ ?? await getPublicSettings());
     localStorage.setItem("settings", JSON.stringify(settings));
   } catch {
     // Offline or server unreachable — use last successfully fetched settings.
@@ -232,13 +254,23 @@ async function bootstrap() {
   loadTheme(settings);
 
   // 3. Check auth session (best-effort — treat network errors as unauthenticated).
+  // The server says in window.__SESSION__ whether the request had a session
+  // cookie. When it had none, the visitor is a guest and /api/auth/me would
+  // only answer 401, so skip it. A guest document stays in the browser cache
+  // for 60 s, so a visitor who signed in after it was cached still gets
+  // `false`; SIGNED_IN_KEY (written below on every user change) catches that
+  // case. A missing flag (an old cached shell) means: ask the server.
   let user = null;
-  try {
-    user = await getMe();
-  } catch {
-    // Offline or server unreachable — proceed as unauthenticated.
+  if (window.__SESSION__ !== false || _signedInHint()) {
+    try {
+      user = await getMe();
+    } catch {
+      // Offline or server unreachable — proceed as unauthenticated.
+    }
   }
   setUser(user);
+  _rememberSignedIn(user);
+  onUser(_rememberSignedIn);
 
   // 3.1 Fetch version info (non-blocking). Admin-only: /api/system/version
   // returns 401 for guests, and that 401 would otherwise resolve after the

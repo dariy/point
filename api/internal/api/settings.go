@@ -109,18 +109,25 @@ func (h *SettingsHandler) addSecretIsSetFlags(ctx context.Context, settings map[
 	}
 }
 
-func (h *SettingsHandler) GetPublicSettings(c *echo.Context) error {
-	all, err := h.settingsService.GetAllSettings(c.Request().Context())
-	if err != nil {
-		return MapError(err)
-	}
+// PublicSettings returns the subset of all that a guest may read. Both
+// GET /api/settings/public and the HTML bootstrap script (cmd/api
+// bootstrapScript, window.__SETTINGS__) ship this subset, so they stay equal.
+func PublicSettings(all map[string]string) map[string]string {
 	public := make(map[string]string)
 	for k, v := range all {
 		if publicSettingKeys[k] {
 			public[k] = v
 		}
 	}
-	return c.JSON(http.StatusOK, public)
+	return public
+}
+
+func (h *SettingsHandler) GetPublicSettings(c *echo.Context) error {
+	all, err := h.settingsService.GetAllSettings(c.Request().Context())
+	if err != nil {
+		return MapError(err)
+	}
+	return c.JSON(http.StatusOK, PublicSettings(all))
 }
 
 func (h *SettingsHandler) GetSettings(c *echo.Context) error {

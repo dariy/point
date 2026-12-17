@@ -18,10 +18,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	"point-api/internal/api"
 	"point-api/internal/config"
 	"point-api/internal/plugins"
 	"point-api/internal/services"
@@ -50,9 +52,17 @@ type mediaBootstrap struct {
 // map) and window.__MEDIA__ in ONE body. One body means one hash, which is what
 // lets all three injection sites and both CSP splices stay as they are.
 //
-// json.Marshal HTML-escapes <, > and & by default, so both payloads are safe to
+// The same body also carries window.__SETTINGS__ (the guest-safe public
+// settings, equal to GET /api/settings/public) and window.__SESSION__ (true
+// when the request has a session cookie). With them, app.ts bootstrap does not
+// fetch the settings, and a guest does not call /api/auth/me. A guest document
+// is cached `public, max-age=60` (visibilityCache), so nothing here may depend
+// on the viewer except __SESSION__, which is always false on a cached
+// document: a request with a session gets `private, no-store`.
+//
+// json.Marshal HTML-escapes <, > and & by default, so the payloads are safe to
 // embed inline. Disabled plugins are absent from the result entirely.
-func bootstrapScript(ctx context.Context, settings *services.SettingsService, chunks map[string]string, cssMap map[string]bool) (string, string) {
+func bootstrapScript(ctx context.Context, settings *services.SettingsService, chunks map[string]string, cssMap map[string]bool, signedIn bool) (string, string) {
 	// Snapshot, not GetAllSettings: this runs on every HTML serve, and both
 	// BuildManifest and the generation token only read the map.
 	all, err := settings.Snapshot(ctx)
@@ -70,7 +80,12 @@ func bootstrapScript(ctx context.Context, settings *services.SettingsService, ch
 	if err != nil {
 		m = []byte("{}")
 	}
-	scriptContent := "window.__PLUGINS__=" + string(b) + ";window.__MEDIA__=" + string(m) + ";"
+	ps, err := json.Marshal(api.PublicSettings(all))
+	if err != nil {
+		ps = []byte("{}")
+	}
+	scriptContent := "window.__PLUGINS__=" + string(b) + ";window.__MEDIA__=" + string(m) +
+		";window.__SETTINGS__=" + string(ps) + ";window.__SESSION__=" + strconv.FormatBool(signedIn) + ";"
 	hash := sha256.Sum256([]byte(scriptContent))
 	hashBase64 := base64.StdEncoding.EncodeToString(hash[:])
 	return "\n  <script>" + scriptContent + "</script>", hashBase64

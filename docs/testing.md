@@ -142,9 +142,11 @@ Four things that will otherwise cost you an hour:
     command each and distinguish "my CSS did not apply" from "that text is rendered by a
     different element" — the site title in the header, for instance, is a breadcrumb link
     and not the `.site-title` heading, which carries only the logo.
-*   **Two console errors on the public site are normal:** a `401` from `/api/auth/me`
-    when logged out (`client.js` exempts exactly that endpoint from the redirect-to-login
-    event) and a `404` from `/api/timeline` when the timeline plugin is off. Check
+*   **One console error on the public site is normal:** a `404` from `/api/timeline`
+    when the timeline plugin is off. A guest does not call `/api/auth/me`: the document
+    says `window.__SESSION__=false`. A `401` from it means a stale `session` cookie or
+    `localStorage["signed-in"]` (`client.js` exempts that endpoint from the
+    redirect-to-login event). Check
     `playwright-cli console` against that baseline rather than treating any error as new.
 
 ### 4. Say what you saw
