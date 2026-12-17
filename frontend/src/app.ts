@@ -20,7 +20,6 @@ import {
   onTheme,
   setAppVersion,
   setSettings,
-  setTheme,
   setUser,
 } from "./store.ts";
 import { router } from "./router.ts";
@@ -38,6 +37,7 @@ import { initNotificationLog } from "./utils/notificationLog.ts";
 
 // ── Theming Foundation ────────────────────────────────────────────────────
 import { loadThemeCss } from "./utils/themeLoader.ts";
+import { initTheme } from "./utils/theme.ts";
 import { initPointerMode } from "./utils/pointerMode.ts";
 
 // Load the active theme CSS immediately to prevent FOUC
@@ -103,30 +103,25 @@ _applySection(location.pathname);
 
 // ── Theme ─────────────────────────────────────────────────────────────────
 
-function applyTheme(theme: string | null | undefined) {
-  document.documentElement.setAttribute("data-theme", theme || "auto");
-  setTheme(theme || "auto");
-}
-
 function loadTheme(settings: { default_theme?: string } | null | undefined) {
   // The first-run wizard runs before any setting exists, and setup seeds
   // default_theme: dark (api/internal/api/setup.go) — so render it in the theme
   // the install is about to have, instead of filling in a white form and
-  // landing in a dark admin. Set on the element only, not through applyTheme():
-  // this is a seeded default, not a choice the owner made, so it must not be
-  // written to localStorage as if they had picked it. index.html's inline
-  // bootstrap does the same thing before first paint.
+  // landing in a dark admin. Set on the element only: this is a seeded
+  // default, not a choice the owner made. index.html's inline bootstrap does
+  // the same thing before first paint.
   if (location.pathname === "/setup") {
     document.documentElement.setAttribute("data-theme", "dark");
     return;
   }
-  const saved = localStorage.getItem("theme");
-  applyTheme(saved || settings?.default_theme || "auto");
+  // The stored visitor choice, else the site default. initTheme() does not
+  // write localStorage: only toggleTheme() stores a choice.
+  const theme = initTheme(settings?.default_theme);
+  document.documentElement.setAttribute("data-theme", theme);
 }
 
 onTheme((theme) => {
   document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("theme", theme);
   // Notify components that the theme has changed
   document.dispatchEvent(new CustomEvent("themechange", { detail: { theme } }));
 });

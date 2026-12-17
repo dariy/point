@@ -18,6 +18,7 @@ import type { MediaViewerProps } from '../src/components/shared/MediaViewer.ts';
 import type { Post, PostStub } from '../src/api/posts.ts';
 import type { MediaItem } from '../src/utils/postMedia.ts';
 import { getTheme, setSettings, setTheme, setUser, setNavTags } from '../src/store.ts';
+import { resolvedTheme } from '../src/utils/theme.ts';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
@@ -203,7 +204,9 @@ describe('ImmersiveSheetViewer flow', () => {
     click($('.immersive-sheet-actions'));
     setTheme('dark');
     click($('.immersive-sheet-theme'));
-    assert.strictEqual(getTheme(), 'light');
+    // The site default is auto (light here: no matchMedia), so a flip to light
+    // goes back to auto.
+    assert.strictEqual(resolvedTheme(), 'light');
     click($('.immersive-sheet-theme'));
     assert.strictEqual(getTheme(), 'dark');
   });
