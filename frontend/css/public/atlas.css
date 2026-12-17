@@ -23,15 +23,20 @@
     margin: auto;
 }
 
-.atlas-map {
-    /* Cloud palette — the shared tag-type accents (tokens.css), kept aliased so
-       the existing --atlas-* references keep working. */
+/* Cloud palette — the shared tag-type accents (tokens.css), kept aliased so
+   the existing --atlas-* references keep working. Both hosts need it: the
+   /tags atlas page (.atlas-map) and the map layer on list pages
+   (.atlas-layer-map). Without it, the chip's --c is empty and the centre chip
+   shows as plain white text. */
+:is(.atlas-map, .atlas-layer-map) {
     --atlas-tag: var(--tag-type-tag);
     --atlas-year: var(--tag-type-year);
     --atlas-geo: var(--tag-type-geo);
     --atlas-topic: var(--tag-type-topic);
     --atlas-post: var(--tag-type-post);
+}
 
+.atlas-map {
     flex: 1;
     position: relative;
     min-height: 0;
