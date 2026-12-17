@@ -276,11 +276,10 @@ body.grid-zoomable .footer-zoom {
     }
 }
 
-/* The drawer, RSS and the theme toggle share one wrapper, so the narrow atlas
-   line can show them as one popover. Everywhere else the wrapper has no box,
-   and `order` sets the row: drawer, slider button, RSS, theme toggle. RSS and
-   the theme toggle stay outside the drawer, so a guest sees them without a
-   click. */
+/* The drawer has its own wrapper, so the narrow atlas line can show it as a
+   popover. Everywhere else the wrapper has no box, and `order` sets the row:
+   drawer, slider button, RSS, theme toggle. RSS and the theme toggle are
+   outside the wrapper, so a guest sees them without a click on every line. */
 .footer-menu {
     display: contents;
 }
@@ -289,11 +288,11 @@ body.grid-zoomable .footer-zoom {
     order: 1;
 }
 
-.footer-menu > .footer-action-btn {
+.site-footer .footer-actions > a.footer-action-btn {
     order: 2;
 }
 
-.footer-menu .theme-toggle {
+.site-footer .footer-actions > .theme-toggle {
     order: 3;
 }
 
@@ -355,10 +354,34 @@ body[data-atlas-side]:is([data-atlas-layer="mapList"]:not([data-atlas-drag-targe
 }
 
 /* The narrow line (PublicFooter._fitLine sets .is-narrow): the copyright goes
-   first when the paginator shows, and the actions fold into the slider button.
-   The button opens the drawer, RSS and the theme toggle as a popover above it. */
+   first when the paginator shows, the paginator shows "← 1/57 →" in place of
+   its page numbers, and the drawer folds into the slider button. The button
+   opens the drawer as a popover above it. RSS and the theme toggle stay in the
+   line; RSS moves into the drawer only if the line still overflows. */
 :is(body[data-atlas-layer="mapList"]:not([data-atlas-drag-target]), body[data-atlas-drag-target="mapList"]) .site-footer.is-narrow:has(.footer-pagination .pagination) .footer-copyright {
     display: none;
+}
+
+/* The copyright is the one part of the narrow line that can give way: it
+   shrinks and ends in an ellipsis, so the buttons stay in sight. _fitLine
+   counts a cut copyright as an overflow, so RSS moves into the popover before
+   the copyright is cut. */
+:is(body[data-atlas-layer="mapList"], body[data-atlas-layer="map"], body[data-atlas-dragging]) .site-footer.is-narrow .footer-left {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+:is(body[data-atlas-layer="mapList"], body[data-atlas-layer="map"], body[data-atlas-dragging]) .site-footer.is-narrow .footer-copyright {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+:is(body[data-atlas-layer="mapList"], body[data-atlas-layer="map"], body[data-atlas-dragging]) .site-footer.is-narrow .footer-pagination .page-numbers {
+    display: none;
+}
+
+:is(body[data-atlas-layer="mapList"], body[data-atlas-layer="map"], body[data-atlas-dragging]) .site-footer.is-narrow .footer-pagination .page-count {
+    display: inline;
 }
 
 :is(body[data-atlas-layer="mapList"], body[data-atlas-layer="map"], body[data-atlas-dragging]) .site-footer.is-narrow .footer-actions {

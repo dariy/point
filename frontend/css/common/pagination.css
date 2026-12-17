@@ -80,6 +80,17 @@
     user-select: none;
 }
 
+/* The short "page/pages" count of a compact paginator. Hidden here; the
+   narrow atlas footer line shows it in place of .page-numbers
+   (css/public/footer.css). */
+.page-count {
+    display: none;
+    font-size: var(--font-size-sm);
+    color: var(--text-secondary);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
 .page-info {
     font-size: var(--font-size-sm);
     color: var(--text-muted);

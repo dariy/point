@@ -25,8 +25,12 @@ The log-in link has a setting: `show_login_link` (Plugins → Public Footer → 
 it was never saved. When it is off, a signed-out reader sees no log-in link. The owner goes to
 `/light` directly. The signed-in items (admin panel, log out) do not change.
 
-On the narrow atlas line (`.is-narrow`, set by `PublicFooter._fitLine`), the drawer, RSS and the
-theme toggle fold into one popover above the sliders button.
+On the narrow atlas line (`.is-narrow`, set by `PublicFooter._fitLine`), the paginator shows
+`← 1/57 →` in place of its page numbers, and the drawer folds into a popover above the sliders
+button. RSS and the theme toggle stay in the line, next to the sliders
+button, the same as on the wide line. If the narrow line still does not fit (a phone in portrait
+with the paginator in the line), `_fitLine` moves RSS into the drawer, so it shows in the popover.
+The theme toggle never leaves the line.
 
 ## The copyright line
 
