@@ -193,6 +193,28 @@ func loadHTMLShells(cfg config.Config, version string, cssManifest map[string]st
 	return shell, adminShell
 }
 
+// adminCSSLinkRe matches the href of the admin bundle's <link id="css-light">
+// in index.html. Group 1 is the tag up to the href attribute.
+var adminCSSLinkRe = regexp.MustCompile(`(<link\s[^>]*?id="css-light"[^>]*?\s)href=`)
+
+// deferAdminCSS renames the href of the admin bundle link to data-href, so a
+// browser does not download the admin CSS (about 190 KB) for a public page.
+// A link with no href fetches nothing, also with media="not all". The SPA sets
+// href from data-href when it first enters an admin path (app.ts
+// _applySection). An admin path keeps the eager link, so the admin first
+// paint does not change.
+func deferAdminCSS(shell string) string {
+	return adminCSSLinkRe.ReplaceAllString(shell, "${1}data-href=")
+}
+
+// shellForPath returns shell, with the admin CSS deferred on a public path.
+func shellForPath(shell, path string) string {
+	if isAdminPath(path) {
+		return shell
+	}
+	return deferAdminCSS(shell)
+}
+
 // assetSnapshot is one reading of the built frontend: the CSS bundle manifest,
 // the two HTML shells rewritten with it, and the plugin chunk/CSS maps. It is
 // never mutated once built, so a request holding one sees a consistent set even

@@ -577,7 +577,7 @@ func registerSPAFallback(e *echo.Echo, svcs *AppServices, fe frontendAssets, set
 			// described or not — still boots with __PLUGINS__ and __MEDIA__ set,
 			// and the CSP names exactly one inline script hash.
 			meta := shellMeta(c, svcs)
-			htmlStr := meta.rewriteShell(shell)
+			htmlStr := meta.rewriteShell(shellForPath(shell, path))
 			script, hash := bootstrapScript(c.Request().Context(), svcs.Settings, assets.ChunkMap, assets.CSSMap)
 			htmlStr = strings.Replace(htmlStr, "</head>", meta.head()+script+"\n</head>", 1)
 
