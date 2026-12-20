@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { setupDOM, HarnessResizeObserver } from './helpers/dom.ts';
 import {
   ATLAS_MAP_CLASS, ATLAS_WINDOW_HINT_CLASS, attachAtlasOcean, atlasPresentation, destroyAtlasOcean, detachAtlasOcean,
-  releaseAtlasExpand,
+  isAdminPath, releaseAtlasExpand,
 } from '../src/plugins/tags-atlas/atlasOcean.ts';
 import { setAtlasLayerState } from '../src/plugins/tags-atlas/atlasLayerState.ts';
 import { setRoute } from '../src/store.ts';
@@ -110,5 +110,36 @@ describe('atlasOcean with the app deps', () => {
     assert.equal(atlasPresentation(), 'mapList');
     detachAtlasOcean('/posts/a-post');
     assert.equal(atlasPresentation(), 'hidden');
+  });
+
+  test('a route into the admin destroys the map', async () => {
+    attachAtlasOcean();
+    setAtlasLayerState('map');
+    await tick();
+    await settle();
+    assert.equal(maps.length, 1);
+    detachAtlasOcean('/tags/paris');
+    // A public route keeps the map.
+    setRoute({ pathname: '/tags/paris', params: {}, query: {} });
+    assert.ok(document.querySelector(`.${ATLAS_MAP_CLASS}`));
+    // The admin section has no CSS for the container: the map goes.
+    setRoute({ pathname: '/light/tags/paris', params: {}, query: {} });
+    assert.equal(document.querySelector(`.${ATLAS_MAP_CLASS}`), null);
+    assert.equal(atlasPresentation(), 'hidden');
+    assert.equal(last(maps[0].calls), 'remove');
+    // The next public list page makes a new map.
+    setRoute({ pathname: '/', params: {}, query: {} });
+    attachAtlasOcean();
+    assert.ok(document.querySelector(`body > .${ATLAS_MAP_CLASS}`));
+  });
+});
+
+describe('isAdminPath', () => {
+  test('matches /light and its subpaths only', () => {
+    assert.equal(isAdminPath('/light'), true);
+    assert.equal(isAdminPath('/light/tags/paris'), true);
+    assert.equal(isAdminPath('/lighthouse'), false);
+    assert.equal(isAdminPath('/tags/light'), false);
+    assert.equal(isAdminPath('/'), false);
   });
 });

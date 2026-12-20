@@ -7,15 +7,6 @@ body {
     overscroll-behavior-y: auto; /* Enable pull-to-refresh for admin pages */
 }
 
-/* The atlas map container (tags-atlas, atlasOcean.ts) stays on <body> after a
-   move from a public page to the admin, so the next public page reuses it. The
-   rule that hides it is in the public bundle (public/atlas.css), and that
-   bundle is off here. Without this rule, the map shows over the admin page. */
-.atlas-layer-map {
-    visibility: hidden;
-    pointer-events: none;
-}
-
 .light-layout {
     display: flex;
     flex-direction: column;
