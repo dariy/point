@@ -9,8 +9,8 @@ import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupDOM, HarnessResizeObserver } from './helpers/dom.ts';
 import {
-  ATLAS_MAP_CLASS, ATLAS_WINDOW_HINT_CLASS, attachAtlasOcean, atlasPresentation, destroyAtlasOcean, detachAtlasOcean,
-  isAdminPath, releaseAtlasExpand,
+  ATLAS_MAP_CLASS, ATLAS_WINDOW_HINT_CLASS, animateAtlasOcean, attachAtlasOcean, atlasPresentation, collapseAtlasOcean,
+  destroyAtlasOcean, detachAtlasOcean, expandAtlasOcean, isAdminPath, presentAtlasOcean, releaseAtlasExpand,
 } from '../src/plugins/tags-atlas/atlasOcean.ts';
 import { setAtlasLayerState } from '../src/plugins/tags-atlas/atlasLayerState.ts';
 import { setRoute } from '../src/store.ts';
@@ -131,6 +131,54 @@ describe('atlasOcean with the app deps', () => {
     setRoute({ pathname: '/', params: {}, query: {} });
     attachAtlasOcean();
     assert.ok(document.querySelector(`body > .${ATLAS_MAP_CLASS}`));
+  });
+
+  const win = { kind: 'window' as const, rect: { left: 0, top: 0, width: 100, height: 80 } };
+
+  test('present makes the ocean on a page with no list', () => {
+    presentAtlasOcean(win);
+    assert.equal(atlasPresentation(), 'window');
+    assert.equal(document.querySelectorAll(`body > .${ATLAS_MAP_CLASS}`).length, 1);
+  });
+
+  test('animate makes the ocean and ends at the presentation', async () => {
+    await animateAtlasOcean(win, 0);
+    assert.equal(atlasPresentation(), 'window');
+    assert.equal(document.querySelectorAll(`body > .${ATLAS_MAP_CLASS}`).length, 1);
+  });
+
+  test('expand makes the ocean and holds the target until the release', async () => {
+    let released = 0;
+    await expandAtlasOcean({ center: { lat: 48.85, lng: 2.35 }, zoom: 6, onRelease: () => released++ }, 0);
+    assert.equal(released, 0);
+    releaseAtlasExpand();
+    assert.equal(released, 1);
+  });
+
+  test('collapse with no slot ends and leaves the map hidden', async () => {
+    let asked = 0;
+    await collapseAtlasOcean(() => { asked++; return null; }, 0);
+    assert.ok(asked > 0);
+    assert.equal(atlasPresentation(), 'hidden');
+  });
+
+  test('a route with no pathname uses the location', () => {
+    presentAtlasOcean(win);
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'location');
+    const at = (pathname: string) =>
+      Object.defineProperty(globalThis, 'location', { configurable: true, value: { pathname, search: '' } });
+    try {
+      at('/tags/paris');
+      setRoute({} as never);
+      assert.equal(atlasPresentation(), 'window');
+      at('/light');
+      setRoute({} as never);
+      assert.equal(atlasPresentation(), 'hidden');
+      assert.equal(document.querySelector(`.${ATLAS_MAP_CLASS}`), null);
+    } finally {
+      if (saved) Object.defineProperty(globalThis, 'location', saved);
+      else Reflect.deleteProperty(globalThis, 'location');
+    }
   });
 });
 
