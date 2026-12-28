@@ -89,7 +89,7 @@
     border: none;
     border-radius: 0;
     box-shadow: none;
-    color: white;
+    color: var(--text-inverted);
     background: var(--color-primary);
 }
 
@@ -186,13 +186,13 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--bg-overlay, rgba(0, 0, 0, 0.8));
+    background: var(--bg-overlay);
     backdrop-filter: blur(2px);
 }
 
 .restart-overlay-card {
     text-align: center;
-    color: var(--color-white, #fff);
+    color: var(--color-white);
     padding: var(--spacing-lg);
 }
 
@@ -200,8 +200,8 @@
     display: inline-block;
     width: 2.5rem;
     height: 2.5rem;
-    border: 3px solid rgba(255, 255, 255, 0.3);
-    border-top-color: #fff;
+    border: 3px solid var(--color-white-alpha-30);
+    border-top-color: var(--color-white);
     border-radius: 50%;
     animation: backup-spin 0.8s linear infinite;
 }
@@ -367,7 +367,7 @@
 }
 
 .ig-import-messages li + li {
-    border-top: 1px solid var(--color-border, rgba(0, 0, 0, 0.08));
+    border-top: 1px solid var(--border-primary);
 }
 
 /* Background Jobs health table — the failure message sits under the job name
@@ -376,7 +376,7 @@
     margin-top: var(--spacing-xxs, 2px);
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: var(--code-font-size);
-    color: var(--color-danger, #c0392b);
+    color: var(--color-danger);
     word-break: break-word;
 }
 
@@ -457,7 +457,7 @@
 
 .version-verdict.is-error {
     background: var(--color-danger-light);
-    color: var(--color-danger, #c0392b);
+    color: var(--color-danger);
 }
 
 .version-fresh {

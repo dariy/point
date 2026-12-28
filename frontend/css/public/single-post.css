@@ -164,7 +164,7 @@
 }
 
 .code-copy-btn.copied {
-    color: var(--color-success, #22c55e);
+    color: var(--color-success);
 }
 
 .post-content code {
@@ -223,7 +223,7 @@
 
 .post-tags .tag-link:hover {
     background-color: var(--tag-accent);
-    color: white;
+    color: var(--tag-accent-text);
     border-color: var(--tag-accent);
 }
 
@@ -235,7 +235,7 @@
 
 [data-theme="light"] .post-tags .tag-link:hover {
     background: var(--tag-accent);
-    color: white;
+    color: var(--tag-accent-text);
     border-color: var(--tag-accent);
 }
 
@@ -247,7 +247,7 @@
 
 [data-theme="dark"] .post-tags .tag-link:hover {
     background: var(--tag-accent);
-    color: white;
+    color: var(--tag-accent-text);
     border-color: var(--color-primary);
 }
 
@@ -295,7 +295,7 @@
     top: 50%;
     transform: translateY(-50%);
     background: var(--color-black-alpha-25);
-    color: white;
+    color: var(--color-white);
     width: var(--post-side-nav-btn-width);
     height: var(--post-side-nav-btn-height);
     border-radius: 50%;
@@ -314,7 +314,7 @@
 .post-side-nav-btn:hover {
     background: var(--color-black-alpha-50);
     transform: translateY(-50%) scale(1.1);
-    color: white;
+    color: var(--color-white);
 }
 
 .post-side-nav-btn.prev { left: var(--post-side-nav-btnprev-left); }

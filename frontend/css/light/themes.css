@@ -157,11 +157,11 @@
 :root:not([data-theme="dark"]) .codejar-editor .token.prolog,
 :root:not([data-theme="dark"]) .codejar-editor .token.doctype,
 :root:not([data-theme="dark"]) .codejar-editor .token.cdata {
-    color: #6e7781;
+    color: var(--syntax-light-comment);
 }
 
 :root:not([data-theme="dark"]) .codejar-editor .token.punctuation {
-    color: #24292f;
+    color: var(--syntax-light-text);
 }
 
 :root:not([data-theme="dark"]) .codejar-editor .token.property,
@@ -169,12 +169,12 @@
 :root:not([data-theme="dark"]) .codejar-editor .token.constant,
 :root:not([data-theme="dark"]) .codejar-editor .token.symbol,
 :root:not([data-theme="dark"]) .codejar-editor .token.deleted {
-    color: #cf222e;
+    color: var(--syntax-light-keyword);
 }
 
 :root:not([data-theme="dark"]) .codejar-editor .token.boolean,
 :root:not([data-theme="dark"]) .codejar-editor .token.number {
-    color: #0550ae;
+    color: var(--syntax-light-number);
 }
 
 :root:not([data-theme="dark"]) .codejar-editor .token.selector,
@@ -183,7 +183,7 @@
 :root:not([data-theme="dark"]) .codejar-editor .token.char,
 :root:not([data-theme="dark"]) .codejar-editor .token.builtin,
 :root:not([data-theme="dark"]) .codejar-editor .token.inserted {
-    color: #116329;
+    color: var(--syntax-light-string);
 }
 
 :root:not([data-theme="dark"]) .codejar-editor .token.operator,
@@ -192,23 +192,23 @@
 :root:not([data-theme="dark"]) .codejar-editor .language-css .token.string,
 :root:not([data-theme="dark"]) .codejar-editor .style .token.string,
 :root:not([data-theme="dark"]) .codejar-editor .token.variable {
-    color: #24292f;
+    color: var(--syntax-light-text);
 }
 
 :root:not([data-theme="dark"]) .codejar-editor .token.atrule,
 :root:not([data-theme="dark"]) .codejar-editor .token.attr-value,
 :root:not([data-theme="dark"]) .codejar-editor .token.function,
 :root:not([data-theme="dark"]) .codejar-editor .token.class-name {
-    color: #8250df;
+    color: var(--syntax-light-function);
 }
 
 :root:not([data-theme="dark"]) .codejar-editor .token.keyword {
-    color: #cf222e;
+    color: var(--syntax-light-keyword);
 }
 
 :root:not([data-theme="dark"]) .codejar-editor .token.regex,
 :root:not([data-theme="dark"]) .codejar-editor .token.important {
-    color: #953800;
+    color: var(--syntax-light-regex);
 }
 
 

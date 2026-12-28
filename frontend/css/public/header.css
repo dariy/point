@@ -355,7 +355,7 @@
 .header-search-form.is-active input[type="search"]:focus {
     border-color: var(--color-primary);
     box-shadow: 0 0 0 var(--input-type--search---box-shadow)
-        var(--color-primary-alpha);
+        var(--color-primary-alpha-15);
 }
 
 .header-search-form .search-toggle-btn {

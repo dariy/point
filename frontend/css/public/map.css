@@ -103,10 +103,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--accent-primary);
-    color: white;
+    background: var(--color-primary);
+    color: var(--text-inverted);
     border-radius: 50%;
-    border: var(--custom-marker-border) solid white;
+    border: var(--custom-marker-border) solid var(--color-white);
     box-shadow: 0 var(--custom-marker-box-shadow-1)
         var(--custom-marker-box-shadow-2) var(--color-black-alpha-30);
     font-weight: bold;
@@ -121,8 +121,8 @@
     left: 100%;
     margin-left: var(--spacing-sm);
     white-space: nowrap;
-    background: var(--bg-primary, white);
-    color: var(--text-primary, black);
+    background: var(--bg-primary);
+    color: var(--text-primary);
     padding: var(--marker-label-padding-y) var(--marker-label-padding-x);
     border-radius: var(--border-radius-sm);
     font-size: var(--marker-label-font-size);

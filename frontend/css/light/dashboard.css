@@ -55,7 +55,7 @@
     justify-content: space-between;
     align-items: center;
     padding: var(--spacing-sm) var(--spacing-md);
-    background: var(--surface-default);
+    background: var(--surface-card);
     border-top: 1px solid var(--border-primary);
     border-bottom-left-radius: var(--border-radius-lg);
     border-bottom-right-radius: var(--border-radius-lg);
@@ -269,12 +269,12 @@ a.stat-card:hover {
     border-radius: 50%;
     /* Not --color-warning: the dark theme maps it to the inverted text colour. */
     background: var(--color-amber-500);
-    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3);
+    box-shadow: 0 0 0 3px var(--color-warning-alpha-30);
 }
 
 .health-dot--fail::before {
     background: var(--color-danger);
-    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.3);
+    box-shadow: 0 0 0 3px var(--color-danger-alpha-30);
 }
 
 .health-dot:hover,

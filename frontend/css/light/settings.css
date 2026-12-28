@@ -14,6 +14,17 @@
     align-items: start;
 }
 
+/* The first group (General) is the tall one: it takes the left column, and the
+   other groups stack in the right one. The 1fr row absorbs the spare height, so
+   the second group keeps its natural size. */
+#settings-form {
+    grid-template-rows: auto 1fr;
+}
+
+#settings-form .settings-group:first-child {
+    grid-row: 1 / span 2;
+}
+
 .settings-grid .card {
     margin-bottom: 0;
 }
@@ -114,7 +125,7 @@
     background: var(--surface-card);
     border: var(--border-width) solid var(--border-primary);
     border-radius: var(--border-radius);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+    box-shadow: 0 2px 8px var(--color-black-alpha-10);
     font-size: var(--font-size-xs, 0.75rem);
     font-weight: 400;
     color: var(--text-primary);
@@ -182,7 +193,7 @@
 .setting-pill-input:checked + .setting-pill-label {
     background: var(--color-primary);
     border-color: var(--color-primary);
-    color: white;
+    color: var(--text-inverted);
 }
 
 .setting-pill-input:focus-visible + .setting-pill-label {
@@ -278,7 +289,7 @@
 }
 
 .ig-status-dot--connected {
-    background-color: var(--color-success, #22c55e);
+    background-color: var(--color-success);
 }
 
 .ig-status-dot--disconnected {

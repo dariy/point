@@ -61,7 +61,7 @@
 
 :where(html.pointer-fine) .post-card:hover,
 :where(html.pointer-fine) .post-card.has-flyout-open {
-    box-shadow: var(--shadow-lg), 0 0 30px 10px rgba(255, 255, 255, 0.2);
+    box-shadow: var(--shadow-lg), 0 0 30px 10px var(--color-white-alpha-20);
 }
 
 :where(html.pointer-fine) .post-card-content > * {
@@ -193,7 +193,7 @@
     justify-content: flex-end;
     opacity: 0;
     transition: opacity var(--transition-normal);
-    color: white;
+    color: var(--color-white);
     pointer-events: none;
 }
 
@@ -288,7 +288,7 @@
 
 /* Override text colors for overlay */
 .post-card-content.overlay .post-card-title {
-    color: white;
+    color: var(--color-white);
     font-size: var(--font-size-lg);
 }
 

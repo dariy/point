@@ -61,7 +61,7 @@
     --sidebar-text-hover: var(--pt-colors-sidebar-text-hover, #ffffff);
     --sidebar-active-bg: var(--pt-colors-sidebar-active-bg, #1e293b);
     --sidebar-border: var(--pt-colors-sidebar-border, #334155);
-    --header-bg: rgba(var(--color-white-rgb, 255, 255, 255), 0.8);
+    --header-bg: var(--color-white-alpha-80);
     --header-border: var(--pt-colors-border-primary);
 
     /* Shadows */

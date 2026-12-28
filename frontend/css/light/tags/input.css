@@ -90,7 +90,7 @@
     bottom: 100%;
     margin-top: 0;
     margin-bottom: var(--spacing-xs);
-    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.1);
+    box-shadow: 0 -4px 12px var(--color-black-alpha-10);
 }
 
 .suggestion-item {

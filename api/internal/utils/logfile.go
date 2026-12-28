@@ -33,9 +33,10 @@ type RotatingFile struct {
 	// MaxBackups is how many rotated files to keep (app.log.1 … app.log.N).
 	MaxBackups int
 
-	mu   sync.Mutex
-	f    *os.File
-	size int64
+	mu     sync.Mutex
+	f      *os.File
+	size   int64
+	closed bool
 }
 
 // Log rotation sizing, shared by the writer in main and the admin Logs
@@ -56,11 +57,15 @@ func NewRotatingFile(path string, maxBytes int64, maxBackups int) *RotatingFile 
 
 // Write implements io.Writer. Errors are returned to the caller, but slog
 // discards them — a failing log file must never take down the process, and
-// stdout remains the authoritative stream.
+// stdout remains the authoritative stream. After Close it returns os.ErrClosed:
+// a background task that logs during shutdown must not make the file again.
 func (r *RotatingFile) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if r.closed {
+		return 0, os.ErrClosed
+	}
 	if r.f == nil {
 		if err := r.open(); err != nil {
 			return 0, err
@@ -80,10 +85,11 @@ func (r *RotatingFile) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Close releases the underlying file. Safe to call more than once.
+// Close releases the underlying file for good. Safe to call more than once.
 func (r *RotatingFile) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.closed = true
 	if r.f == nil {
 		return nil
 	}

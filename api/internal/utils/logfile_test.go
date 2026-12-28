@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -183,5 +184,27 @@ func TestRotatedLogFilesOrderAndGaps(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("index %d: got %s, want %s", i, got[i], want[i])
 		}
+	}
+}
+
+// A background task can log after main closed the file. That write must not
+// make the log directory again.
+func TestRotatingFile_WriteAfterCloseDoesNotReopen(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "logs")
+	r := NewRotatingFile(filepath.Join(dir, "app.log"), 100, 1)
+	if _, err := r.Write([]byte("before\n")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if _, err := r.Write([]byte("late\n")); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("write after close: err = %v, want os.ErrClosed", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the log directory exists after a late write (stat err = %v)", err)
 	}
 }

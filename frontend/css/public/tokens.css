@@ -25,7 +25,7 @@
 
     /* Semantic Colors - Background */
     --bg-primary: var(--pt-colors-bg-primary, var(--color-white));
-    --bg-carouselle: rgba(var(--color-white-rgb, 255, 255, 255), 0.6);
+    --bg-carouselle: var(--color-white-alpha-60);
     --bg-secondary: var(--pt-colors-bg-secondary, var(--color-gray-50));
     --bg-tertiary: var(--pt-colors-bg-tertiary, var(--color-gray-100));
     --bg-elevated: var(--pt-colors-bg-elevated, var(--color-white));
@@ -60,8 +60,8 @@
     --shadow-lg: var(--shadow-lg);
 
     /* Component-specific */
-    --header-bg: rgba(var(--color-white-rgb, 255, 255, 255), 0.9);
-    --footer-bg: rgba(var(--color-white-rgb, 255, 255, 255), 0.9);
+    --header-bg: var(--color-white-alpha-90);
+    --footer-bg: var(--color-white-alpha-90);
     --footer-text: var(--text-tertiary);
     --code-bg: var(--color-gray-800);
     --code-text: var(--color-gray-100);

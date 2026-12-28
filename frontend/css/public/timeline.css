@@ -117,7 +117,7 @@
     opacity: 1;
     background: var(--color-primary);
     border-color: var(--color-primary);
-    color: #fff;
+    color: var(--text-inverted);
 }
 
 /* The collapsed pill is the only one there is: it reads as a state, not a faded choice. */
@@ -144,7 +144,7 @@
     background: var(--surface-card);
     border: var(--border-width) solid var(--border-primary);
     border-radius: var(--tag-link-border-radius-alt1);
-    box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+    box-shadow: 0 4px 16px var(--color-black-alpha-15);
     touch-action: none;
     cursor: grab;
 }
@@ -176,7 +176,7 @@
     opacity: 1;
     background: var(--color-primary);
     border-color: var(--color-primary);
-    color: #fff;
+    color: var(--text-inverted);
 }
 
 .timeline-spinner-year:focus-visible {
