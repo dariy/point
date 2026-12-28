@@ -203,7 +203,7 @@
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    color: white;
+    color: var(--color-white);
     background: var(--color-black-alpha-40);
     border-radius: 50%;
     width: var(--media-play-overlay-width);
@@ -328,7 +328,7 @@
 
 .media-item-actions .btn-danger:hover {
     background-color: var(--color-danger);
-    color: white;
+    color: var(--color-white);
     border-color: var(--color-danger);
 }
 
@@ -479,7 +479,7 @@
     align-items: center;
     justify-content: center;
     background: var(--color-black-alpha-40);
-    color: white;
+    color: var(--color-white);
     border-radius: var(--border-radius-sm);
     backdrop-filter: blur(var(--media-item-status-backdrop-filter));
 }
@@ -912,7 +912,7 @@
     height: 20px;
     border-radius: 50%;
     background: var(--color-primary);
-    color: white;
+    color: var(--text-inverted);
     display: flex;
     align-items: center;
     justify-content: center;

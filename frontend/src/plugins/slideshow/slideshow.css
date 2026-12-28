@@ -21,7 +21,7 @@
   background: var(--color-black-alpha-40);
   border: none;
   border-radius: 50%;
-  color: white;
+  color: var(--color-white);
   box-shadow: none;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -29,7 +29,7 @@
 }
 .slideshow-btn:hover {
   background: var(--color-black-alpha-60);
-  color: white;
+  color: var(--color-white);
 }
 .slideshow-btn.active {
   background: var(--color-black-alpha-60);
@@ -63,7 +63,7 @@
 .slideshow-interval {
   min-width: 2.5rem;
   text-align: center;
-  color: white;
+  color: var(--color-white);
   font-variant-numeric: tabular-nums;
 }
 
@@ -77,15 +77,15 @@
   background: transparent;
   border: none;
   border-radius: 50%;
-  color: white;
+  color: var(--color-white);
   transition: background 0.2s;
 }
 .slideshow-bar-btn:hover {
-  background: var(--color-white-alpha-10, rgba(255, 255, 255, 0.1));
+  background: var(--color-white-alpha-10);
 }
 .slideshow-shuffle.active {
-  background: var(--color-white-alpha-20, rgba(255, 255, 255, 0.2));
-  color: var(--color-accent, #4ea1ff);
+  background: var(--color-white-alpha-20);
+  color: var(--color-accent);
 }
 
 /* Fade the slideshow chrome alongside the rest when the viewer auto-hides. */

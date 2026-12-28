@@ -109,6 +109,13 @@ function _setSection(isLight: boolean) {
   if (_cssPublic && _cssPublic.media !== pubMedia) _cssPublic.media = pubMedia;
   if (_cssLight && _cssLight.media !== lgtMedia) _cssLight.media = lgtMedia;
   document.documentElement.dataset.section = isLight ? "light" : "public";
+  // A public post page puts the immersive classes on <body>, and only a public
+  // page removes them. viewer.css is active in both sections, and its
+  // `.immersive-layout` rule locks the document scroll. Each public page sets
+  // these classes again on mount, so the admin can always drop them.
+  if (isLight) {
+    document.body.classList.remove("immersive-layout", "ui-hidden", "immersive-overlay-sheet");
+  }
 }
 
 // A link with an href at boot was in the document the server sent, so the

@@ -2,8 +2,10 @@
  * atlasOcean — the one owner of the atlas map.
  *
  * The ocean owns the map container on `document.body`, the Leaflet map, the
- * tiles and AtlasPlaces. They live until the page unloads or `tags-atlas` is
- * off (`destroyAtlasOcean`). Pages never create or destroy the map:
+ * tiles and AtlasPlaces. They live until the page unloads, `tags-atlas` is
+ * off, or a route goes into the admin (`destroyAtlasOcean`). The admin section
+ * does not load the public CSS that hides the container, so the admin gets no
+ * map at all. Pages never create or destroy the map:
  *
  *   attachAtlasOcean()   a list page (`/`, `/tags/<slug>`) armed its grid
  *   detachAtlasOcean()   that page went away
@@ -80,7 +82,7 @@
  * with `fromPost`, the ocean shows the "‹ <post title>" chip.
  *
  * On a list page the presentation follows `body[data-atlas-layer]`. A detach to
- * any other page (a post, search, admin) sets `hidden` and keeps the map. The
+ * any other public page (a post, search) sets `hidden` and keeps the map. The
  * next list page shows the same map at the same viewport: no new `L.map`, no
  * new tiles, no new places fetch.
  *
@@ -950,11 +952,27 @@ export function createAtlasOcean(deps: AtlasOceanDeps): AtlasOcean {
 }
 
 let ocean: AtlasOcean | null = null;
+let stopAdminWatch: (() => void) | null = null;
+
+/** True for a path in the admin section (`/light`, `/light/...`). */
+export function isAdminPath(pathname: string): boolean {
+  return pathname === '/light' || pathname.startsWith('/light/');
+}
+
+/** The ocean, made on the first call. A route into the admin destroys it. */
+function theOcean(): AtlasOcean {
+  if (!ocean) {
+    ocean = createAtlasOcean(defaultDeps());
+    stopAdminWatch = onRoute((r: { pathname?: string } | null) => {
+      if (isAdminPath(r?.pathname ?? location.pathname)) destroyAtlasOcean();
+    }) as () => void;
+  }
+  return ocean;
+}
 
 /** A list page armed its grid: mount the layout and show the map for the state. */
 export function attachAtlasOcean(): void {
-  ocean ??= createAtlasOcean(defaultDeps());
-  ocean.attach();
+  theOcean().attach();
 }
 
 /** The list page went away. `path` is the new page. The map is kept. */
@@ -962,8 +980,10 @@ export function detachAtlasOcean(path?: string): void {
   ocean?.detach(path);
 }
 
-/** `tags-atlas` is off: remove the container and destroy the map. */
+/** `tags-atlas` is off, or a route went into the admin: remove the container and destroy the map. */
 export function destroyAtlasOcean(): void {
+  stopAdminWatch?.();
+  stopAdminWatch = null;
   ocean?.destroy();
   ocean = null;
 }
@@ -973,20 +993,17 @@ export function destroyAtlasOcean(): void {
  * makes the ocean and builds the map on the first call.
  */
 export function presentAtlasOcean(presentation: AtlasPresentationRequest): void {
-  ocean ??= createAtlasOcean(defaultDeps());
-  ocean.present(presentation);
+  theOcean().present(presentation);
 }
 
 /** Tween the map to `presentation` (instant under reduced motion). */
 export function animateAtlasOcean(presentation: AtlasPresentationRequest, ms?: number): Promise<void> {
-  ocean ??= createAtlasOcean(defaultDeps());
-  return ocean.animateTo(presentation, ms);
+  return theOcean().animateTo(presentation, ms);
 }
 
 /** Grow the window to the full map (instant under reduced motion). See `AtlasOcean.expand`. */
 export function expandAtlasOcean(target: AtlasExpand, ms?: number): Promise<void> {
-  ocean ??= createAtlasOcean(defaultDeps());
-  return ocean.expand(target, ms);
+  return theOcean().expand(target, ms);
 }
 
 /** The tag page failed to load: release a held expand (see `AtlasOcean.releaseExpand`). */
@@ -996,8 +1013,7 @@ export function releaseAtlasExpand(): void {
 
 /** The way back from the full map into the sheet's slot. See `AtlasOcean.collapse`. */
 export function collapseAtlasOcean(slot: () => AtlasWindow | null, ms?: number): Promise<void> {
-  ocean ??= createAtlasOcean(defaultDeps());
-  return ocean.collapse(slot, ms);
+  return theOcean().collapse(slot, ms);
 }
 
 /** The current presentation. `hidden` before the first attach. */

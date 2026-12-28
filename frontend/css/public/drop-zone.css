@@ -29,7 +29,7 @@
 
 .drop-zone-content {
     text-align: center;
-    color: white;
+    color: var(--color-white);
     padding: var(--spacing-2xl);
     max-width: var(--drop-zone-content-max-width);
 }

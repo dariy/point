@@ -85,9 +85,15 @@
 /* Per-type tag pill accent. renderTagLink() (utils/tagLinks.ts) tags every pill
    with a tag-kind-* class from tagKind(); each maps to a shared --tag-type-*
    token, exposed to the pill styles as --tag-accent. Plain tags fall back to
-   the brand colour, so nothing changes for them. */
+   the brand colour, so nothing changes for them. --tag-accent-text is the
+   label on a pill filled with the accent: a theme can make the brand colour
+   near-white, so a plain tag cannot use fixed white. */
 .tag-link {
     --tag-accent: var(--tag-type-tag);
+    --tag-accent-text: var(--text-inverted);
+}
+.tag-link:is(.tag-kind-year, .tag-kind-geo, .tag-kind-topic) {
+    --tag-accent-text: var(--color-white);
 }
 .tag-link.tag-kind-year {
     --tag-accent: var(--tag-type-year);
@@ -152,17 +158,17 @@
 
 .btn-success:hover:not(:disabled) {
     background-color: var(--color-emerald-600);
-    color: white;
+    color: var(--color-white);
 }
 
 .btn-danger {
     background-color: var(--color-danger);
-    color: white;
+    color: var(--color-white);
 }
 
 .btn-danger:hover:not(:disabled) {
     background-color: var(--color-rose-600);
-    color: white;
+    color: var(--color-white);
 }
 
 .btn-outline {

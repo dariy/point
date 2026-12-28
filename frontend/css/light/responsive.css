@@ -129,6 +129,14 @@
         grid-template-columns: 1fr;
     }
 
+    #settings-form {
+        grid-template-rows: none;
+    }
+
+    #settings-form .settings-group:first-child {
+        grid-row: auto;
+    }
+
 
     .modal-content {
         min-width: auto;

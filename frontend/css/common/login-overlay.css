@@ -62,7 +62,7 @@
 .login-input-group {
     display: flex;
     align-items: stretch;
-    background: var(--bg-input, var(--surface-elevated, var(--bg-primary)));
+    background: var(--bg-primary);
     border: var(--border-width) solid var(--border-primary);
     border-radius: var(--border-radius, var(--border-radius));
     transition: border-color 0.15s, box-shadow 0.15s;

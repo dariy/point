@@ -52,7 +52,7 @@
 .tag-toggle input[type="checkbox"]:checked + span {
     background: var(--color-primary);
     border-color: var(--color-primary);
-    color: var(--color-white);
+    color: var(--text-inverted);
 }
 
 .tag-toggle-tree {

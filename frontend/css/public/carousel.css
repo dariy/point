@@ -59,11 +59,11 @@
 }
 
 .immersive-nav-prev .immersive-nav-gradient {
-    background: linear-gradient(to right, rgba(0, 0, 0, 0.5) 50%, transparent);
+    background: linear-gradient(to right, var(--color-black-alpha-50) 50%, transparent);
 }
 
 .immersive-nav-next .immersive-nav-gradient {
-    background: linear-gradient(to left, rgba(0, 0, 0, 0.5) 50%, transparent);
+    background: linear-gradient(to left, var(--color-black-alpha-50) 50%, transparent);
 }
 
 .carousel-indicators {
@@ -99,7 +99,7 @@
 }
 
 .carousel-dot.active {
-    background: white;
+    background: var(--color-white);
     transform: scale(1.2);
 }
 
@@ -117,7 +117,7 @@
 }
 
 [data-theme="light"].immersive-layout .carousel-dot.active {
-    background: white;
+    background: var(--color-white);
 }
 
 /* Hide carousel indicators in UI hidden mode */

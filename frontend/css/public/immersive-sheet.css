@@ -41,7 +41,7 @@
     background: var(--color-black-alpha-40);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    color: white;
+    color: var(--color-white);
     font-size: var(--font-size-sm);
     cursor: pointer;
     transition: opacity 0.3s ease, transform 0.3s ease;
@@ -95,7 +95,7 @@ body.ui-hidden .immersive-sheet-hint {
 }
 
 [data-theme="dark"] .immersive-sheet {
-    background: var(--color-rgb-30-30-30-alpha-85, rgba(30, 30, 30, 0.92));
+    background: var(--color-rgb-30-30-30-alpha-85);
     border: var(--border-width) solid var(--color-white-alpha-10);
 }
 

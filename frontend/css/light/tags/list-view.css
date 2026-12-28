@@ -195,14 +195,14 @@
     font-size: var(--font-size-xs);
     font-weight: 500;
     background: var(--color-primary);
-    color: var(--color-white);
+    color: var(--text-inverted);
     border: none;
     cursor: pointer;
     transition: background-color var(--transition-fast);
 }
 
 .tm-filter-chip:hover {
-    background: var(--color-primary-dark);
+    background: var(--color-primary-hover);
 }
 
 .tm-chip-remove {
@@ -221,5 +221,5 @@
 
 .tm-parent-filter-btn.tm-rel-badge:hover {
     background: var(--color-primary);
-    color: var(--color-white);
+    color: var(--text-inverted);
 }
