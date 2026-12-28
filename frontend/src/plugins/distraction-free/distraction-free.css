@@ -26,7 +26,7 @@ body.distraction-free #footer-mount {
   visibility: hidden;
   transform: translateY(100%);
   transition: transform 0.3s ease, visibility 0.3s;
-  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 -2px 12px var(--color-black-alpha-18);
 }
 
 body.distraction-free.distraction-overlay #footer-mount {
@@ -57,10 +57,10 @@ body.distraction-free .distraction-toggle {
      colour rather than the fixed brand accent, and --text-inverted rather than
      a hardcoded #fff that only cleared 2.77:1 against it. The two controls sit
      on screen together in DF mode, so they have to be tinted from one token. */
-  background: var(--color-primary, #4ea1ff);
-  color: var(--text-inverted, #fff);
+  background: var(--color-primary);
+  color: var(--text-inverted);
   border-color: transparent;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 8px var(--color-black-alpha-20);
 }
 
 /* …but only where there is a pointer to click it with. On touch the flick down

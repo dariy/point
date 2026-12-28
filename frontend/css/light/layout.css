@@ -352,8 +352,8 @@ body:has(.light-layout) {
     /* Loud — debug bundle is shipping debug logging; make it unmistakable. */
     /* --color-on-warning, not #fff: the dark theme's amber --color-warning
        is light, so white text on it fails contrast. */
-    color: var(--color-on-warning, #fff);
-    background: var(--color-warning, #d9822b);
+    color: var(--color-on-warning);
+    background: var(--color-warning);
     opacity: 1;
     font-weight: 600;
 }
@@ -837,11 +837,11 @@ body:has(.light-layout) {
     height: 2.25rem;
     border-radius: 50%;
     background-color: var(--color-primary);
-    color: white;
+    color: var(--text-inverted);
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
+    box-shadow: 0 1px 6px var(--color-black-alpha-20);
     transition: background-color var(--transition-fast), scale var(--transition-fast);
 }
 
@@ -855,7 +855,7 @@ body:has(.light-layout) {
     position: fixed;
     inset: 0;
     z-index: 300;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--color-black-alpha-40);
 }
 
 .admin-more-sheet-overlay.active {

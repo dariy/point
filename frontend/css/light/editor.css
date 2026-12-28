@@ -274,7 +274,7 @@ body.drag-active::after {
 
 .editor-mode-toggle button.active {
     background: var(--color-primary);
-    color: var(--color-white);
+    color: var(--text-inverted);
 }
 
 .editor-mode-toggle button:not(.active):hover {
@@ -703,8 +703,8 @@ textarea.is-maximized,
 .textarea-save-btn.is-maximized {
     display: flex;
     right: calc(var(--spacing-md) + var(--size-2, 2rem) + var(--spacing-sm)) !important;
-    color: var(--color-success, #28a745);
-    border-color: var(--color-success, #28a745);
+    color: var(--color-success);
+    border-color: var(--color-success);
 }
 
 
@@ -1138,7 +1138,7 @@ textarea.is-maximized,
         display: block;
         position: fixed;
         inset: 0;
-        background: var(--color-black-alpha-50, rgba(0, 0, 0, 0.5));
+        background: var(--color-black-alpha-50);
         opacity: 0;
         pointer-events: none;
         transition: opacity 0.25s ease;
@@ -1211,7 +1211,7 @@ textarea.is-maximized,
     padding-right: var(--spacing-sm);
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
-    border-left: var(--border-width) solid rgba(0, 0, 0, 0.15);
+    border-left: var(--border-width) solid var(--color-black-alpha-15);
 }
 
 .header-split-button .menu-toggle svg {

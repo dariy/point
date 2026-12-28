@@ -43,7 +43,7 @@
 .page-btn.active {
     background-color: var(--color-primary);
     border-color: var(--color-primary);
-    color: white;
+    color: var(--text-inverted);
     cursor: default;
 }
 
@@ -122,12 +122,12 @@
      --text-inverted for the same reason: hardcoded #fff was 2.77:1 on the old
      accent, under the 3:1 minimum for a graphical control, and inverted-on-
      primary clears 3:1 in every shipped theme (worst: Golden light at 3.19). */
-  background: var(--color-primary, #4ea1ff);
-  color: var(--text-inverted, #fff);
+  background: var(--color-primary);
+  color: var(--text-inverted);
   cursor: pointer;
   opacity: 0.25;
   transition: opacity 0.2s ease;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 8px var(--color-black-alpha-20);
 }
 .page-nav-arrow:hover { opacity: 1; }
 .page-nav-arrow:disabled { display: none; }

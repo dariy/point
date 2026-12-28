@@ -162,7 +162,7 @@ input[type="password"] {
 }
 
 .radio-card:hover .radio-content {
-    border-color: var(--color-primary-alpha-30, var(--color-primary));
+    border-color: var(--color-primary-alpha-30);
     background-color: var(--surface-hover);
     transform: translateY(-2px);
     box-shadow: var(--shadow-md);
@@ -175,7 +175,7 @@ input[type="password"] {
 
 .radio-input:checked + .radio-content {
     border-color: var(--color-primary);
-    background-color: var(--color-primary-alpha-10, rgba(59, 130, 246, 0.05));
+    background-color: var(--color-primary-alpha-10);
     box-shadow: 0 0 0 1px var(--color-primary);
 }
 
@@ -186,7 +186,7 @@ input[type="password"] {
     height: 22px;
     border-radius: 50%;
     border: 2px solid var(--border-secondary);
-    background-color: var(--surface-body);
+    background-color: var(--surface-input);
     margin-right: var(--spacing-md);
     margin-top: 2px; /* align with text */
     flex-shrink: 0;

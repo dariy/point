@@ -5,6 +5,15 @@
  */
 
 .style-picker {
+  --sp-bg: #ffffff;
+  --sp-text: #18181b;
+  --sp-text-muted: #52525b;
+  --sp-card-bg: #fafafa;
+  --sp-border: #e4e4e7;
+  --sp-border-strong: #a1a1aa;
+  --sp-accent: #2563eb;
+  --sp-accent-bg: #eff6ff;
+
   position: fixed;
   z-index: 1000;
   top: 1rem;
@@ -13,11 +22,11 @@
   width: min(20rem, calc(100vw - 2rem));
   display: flex;
   flex-direction: column;
-  background: #ffffff;
-  color: #18181b;
-  border: 1px solid rgba(0, 0, 0, 0.15);
+  background: var(--sp-bg);
+  color: var(--sp-text);
+  border: 1px solid var(--color-black-alpha-15);
   border-radius: 12px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 12px 40px var(--color-black-alpha-25);
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
   text-transform: none;
   letter-spacing: normal;
@@ -36,7 +45,7 @@
 
 .style-picker-head p {
   margin: 0;
-  color: #52525b;
+  color: var(--sp-text-muted);
 }
 
 .style-picker-list {
@@ -59,24 +68,24 @@
   text-align: left;
   font: inherit;
   color: inherit;
-  background: #fafafa;
-  border: 2px solid #e4e4e7;
+  background: var(--sp-card-bg);
+  border: 2px solid var(--sp-border);
   border-radius: 8px;
   cursor: pointer;
 }
 
 .style-card:hover {
-  border-color: #a1a1aa;
+  border-color: var(--sp-border-strong);
 }
 
 .style-card:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--sp-accent);
   outline-offset: 2px;
 }
 
 .style-card[aria-pressed="true"] {
-  border-color: #2563eb;
-  background: #eff6ff;
+  border-color: var(--sp-accent);
+  background: var(--sp-accent-bg);
 }
 
 .style-card img {
@@ -92,7 +101,7 @@
 }
 
 .style-card-desc {
-  color: #52525b;
+  color: var(--sp-text-muted);
   font-size: 0.85em;
 }
 
@@ -102,8 +111,8 @@
   left: 0.75rem;
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
-  background: #18181b;
-  color: #ffffff;
+  background: var(--sp-text);
+  color: var(--sp-bg);
   font-size: 0.75em;
 }
 
@@ -113,25 +122,25 @@
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.75rem 1rem 1rem;
-  border-top: 1px solid #e4e4e7;
+  border-top: 1px solid var(--sp-border);
 }
 
 .style-picker-link {
-  color: #2563eb;
+  color: var(--sp-accent);
 }
 
 .style-picker-apply {
   padding: 0.5rem 1.25rem;
   font: 600 1em/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #ffffff;
-  background: #2563eb;
+  color: var(--sp-bg);
+  background: var(--sp-accent);
   border: 0;
   border-radius: 6px;
   cursor: pointer;
 }
 
 .style-picker-apply:disabled {
-  background: #a1a1aa;
+  background: var(--sp-border-strong);
   cursor: default;
 }
 

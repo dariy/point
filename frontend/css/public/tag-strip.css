@@ -38,27 +38,27 @@
  * mask-image clips fixed-positioned dropdowns that overflow the strip on mobile.
  */
 .tag-strip-track.has-scroll-right:not(.is-dropdown-open) .tag-strip-scroll {
-    mask-image: linear-gradient(to right, black 85%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
+    mask-image: linear-gradient(to right, var(--color-black) 85%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, var(--color-black) 85%, transparent 100%);
 }
 .tag-strip-track.has-scroll-left:not(.is-dropdown-open) .tag-strip-scroll {
-    mask-image: linear-gradient(to left, black 85%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to left, black 85%, transparent 100%);
+    mask-image: linear-gradient(to left, var(--color-black) 85%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to left, var(--color-black) 85%, transparent 100%);
 }
 .tag-strip-track.has-scroll-left.has-scroll-right:not(.is-dropdown-open)
     .tag-strip-scroll {
     mask-image: linear-gradient(
         to right,
         transparent 0%,
-        black 10%,
-        black 90%,
+        var(--color-black) 10%,
+        var(--color-black) 90%,
         transparent 100%
     );
     -webkit-mask-image: linear-gradient(
         to right,
         transparent 0%,
-        black 10%,
-        black 90%,
+        var(--color-black) 10%,
+        var(--color-black) 90%,
         transparent 100%
     );
 }
@@ -135,7 +135,7 @@
 .tag-link.active {
     background: var(--color-primary);
     border-color: var(--color-primary);
-    color: white;
+    color: var(--text-inverted);
 }
 
 /* Menu-open / first-tap activated state */

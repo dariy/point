@@ -129,11 +129,11 @@
 .tag-link.is-flyout-open {
     background: var(--tag-accent);
     border-color: var(--tag-accent);
-    color: white;
+    color: var(--tag-accent-text);
 }
 
 .tag-link.is-flyout-open .flyout-indicator {
-    color: white;
+    color: var(--tag-accent-text);
 }
 
 .tag-link.is-flyout-open .flyout-indicator svg {
@@ -141,7 +141,7 @@
 }
 
 .tag-link.is-flyout-open:hover {
-    color: white;
+    color: var(--tag-accent-text);
 }
 
 .tag-group-inline {

@@ -4,6 +4,7 @@
 :root {
     /* Base Colors */
     --color-white: #ffffff;
+    --color-black: #000000;
 
     /* Brand Colors (constant across themes) */
     --color-primary: #2563eb;
@@ -158,6 +159,25 @@
     --font-size-3xl: var(--size-1-875);
     --font-size-4xl: var(--size-2-25);
 
+    /* Code syntax (prism.css). The -light- set is for the CSS editor on a
+       light surface (light/themes.css). */
+    --syntax-text: #f8f8f2;
+    --syntax-bg: #272822;
+    --syntax-comment: #8292a2;
+    --syntax-tag: #f92672;
+    --syntax-number: #ae81ff;
+    --syntax-string: #a6e22e;
+    --syntax-function: #e6db74;
+    --syntax-keyword: #66d9ef;
+    --syntax-regex: #fd971f;
+    --syntax-light-comment: #6e7781;
+    --syntax-light-text: #24292f;
+    --syntax-light-keyword: #cf222e;
+    --syntax-light-number: #0550ae;
+    --syntax-light-string: #116329;
+    --syntax-light-function: #8250df;
+    --syntax-light-regex: #953800;
+
     /* Borders */
     --border-radius-sm: var(--size-0-25);
     --border-radius: var(--size-0-375);
@@ -193,9 +213,13 @@
     --color-black-alpha-0: rgba(0, 0, 0, 0);
     --color-black-alpha-08: rgba(0, 0, 0, 0.08);
     --color-black-alpha-10: rgba(0, 0, 0, 0.1);
+    --color-black-alpha-14: rgba(0, 0, 0, 0.14);
     --color-black-alpha-15: rgba(0, 0, 0, 0.15);
+    --color-black-alpha-18: rgba(0, 0, 0, 0.18);
     --color-black-alpha-20: rgba(0, 0, 0, 0.2);
+    --color-black-alpha-22: rgba(0, 0, 0, 0.22);
     --color-black-alpha-25: rgba(0, 0, 0, 0.25);
+    --color-black-alpha-28: rgba(0, 0, 0, 0.28);
     --color-black-alpha-30: rgba(0, 0, 0, 0.3);
     --color-black-alpha-35: rgba(0, 0, 0, 0.35);
     --color-black-alpha-40: rgba(0, 0, 0, 0.4);
@@ -216,7 +240,9 @@
     --color-danger-alpha-30: rgba(239, 68, 68, 0.3);
     --color-primary-alpha-06: rgba(37, 99, 235, 0.06);
     --color-primary-alpha-08: rgba(37, 99, 235, 0.08);
+    --color-primary-alpha-10: color-mix(in srgb, var(--color-primary) 10%, transparent);
     --color-primary-alpha-15: rgba(37, 99, 235, 0.15);
+    --color-primary-alpha-30: color-mix(in srgb, var(--color-primary) 30%, transparent);
     --color-primary-alpha-95: rgba(37, 99, 235, 0.95);
     --color-primary-alpha-98: rgba(37, 99, 235, 0.98);
     --color-primary-light-alpha-10: rgba(59, 130, 246, 0.1);
