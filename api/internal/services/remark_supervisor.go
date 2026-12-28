@@ -111,6 +111,8 @@ func (s *RemarkSupervisor) startLocked() {
 		env = append(env, "ADMIN_PASSWD="+pwd)
 	}
 
+	env = append(env, premoderationEnv(os.Getenv))
+
 	bgCtx := context.Background()
 
 	anon, _ := s.settings.GetSetting(bgCtx, "remark_auth_anon", "true")
@@ -163,6 +165,10 @@ func (s *RemarkSupervisor) startLocked() {
 			smtpPass, _ := s.settings.GetSecret(bgCtx, "remark_smtp_password")
 			smtpTLS, _ := s.settings.GetSetting(bgCtx, "remark_smtp_tls", "true")
 			emailFrom, _ := s.settings.GetSetting(bgCtx, "remark_email_from", "")
+			if emailFrom == "" {
+				// remark42 offers no email login without a sender address.
+				emailFrom = smtpUser
+			}
 			env = append(env,
 				"SMTP_HOST="+smtpHost,
 				"SMTP_PORT="+smtpPort,
@@ -247,6 +253,18 @@ func (s *RemarkSupervisor) startLocked() {
 			s.startLocked()
 		}
 	}()
+}
+
+// premoderationEnv keeps comments with links public as soon as they are posted.
+// remark42 holds them for approval by default since v1.19.0, and Point's
+// moderation page has no approve action, so a held comment would only be
+// visible to an owner who opens the post itself. An operator who wants the
+// upstream behaviour sets PREMODERATION in the environment.
+func premoderationEnv(getenv func(string) string) string {
+	if v := getenv("PREMODERATION"); v != "" {
+		return "PREMODERATION=" + v
+	}
+	return "PREMODERATION=none"
 }
 
 // smtpEnvFallback builds remark42 SMTP env entries from the engine's own

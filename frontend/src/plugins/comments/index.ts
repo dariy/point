@@ -28,54 +28,52 @@ function isDark() {
 
 // ── Theme color sync ────────────────────────────────────────────────────────
 // remark42's widget CSS is driven by custom properties on its iframe's :root
-// (RGB triplets like `--primary-color: 0,170,170`, flipped by a `.dark` class
-// inside the iframe). The iframe is same-origin (served via /comments), so we
-// inject overrides computed from the active site theme's tokens. Values are
-// injected as literals, so onTheme re-runs the sync after every theme change.
-// Coupled to remark42's variable names — re-check on remark42 upgrades.
+// (channel lists like `--primary-color: 0,170,170`, read as
+// `rgb(var(--primary-color))` and flipped by a `.dark` class on that :root).
+// The iframe is same-origin (served via /comments), so we inject overrides
+// computed from the active site theme's tokens. Values are injected as
+// literals, so onTheme re-runs the sync after every theme change.
+// Coupled to remark42's variable names (v1.19.0) — re-check on remark42 upgrades.
 
-// [site token, remark42 var] — remark42 expects bare "r,g,b" triplets here.
+// [site token, remark42 var] — bare "r,g,b" only: remark42 also reads these as
+// `rgb(var(--x), .4)`, so an alpha channel here would make that invalid.
 const TRIPLET_VARS = [
   ['--color-primary', '--primary-color'],
-  ['--color-primary', '--primary-darker-color'],
+  ['--color-primary', '--link-color'],
   ['--color-primary-hover', '--primary-brighter-color'],
+  ['--color-primary-hover', '--link-hover-color'],
   ['--text-primary', '--primary-text-color'],
-  ['--text-primary', '--text-color'],
   ['--text-secondary', '--secondary-text-color'],
-  ['--text-muted', '--secondary-darker-text-color'],
+  ['--text-muted', '--lighter-text-color'],
   ['--bg-primary', '--primary-background-color'],
 ];
-// [site token, remark42 var] — plain color values. --color9/15/29/33 are
-// remark42's raw teal accent scale, used directly by some links/buttons.
-const COLOR_VARS = [
+// [site token, remark42 var] — a translucent border token keeps its alpha.
+const LINE_VARS = [
   ['--border-primary', '--line-color'],
   ['--border-secondary', '--line-brighter-color'],
-  ['--color-primary', '--color9'],
-  ['--color-primary', '--color33'],
-  ['--color-primary-hover', '--color15'],
-  ['--color-primary-hover', '--color29'],
 ];
 
-function themeCss() {
+/** The override rule for the widget's iframe, from the active theme's tokens. */
+export function themeCss() {
   // Probe element: getComputedStyle resolves any token to canonical rgb().
   const probe = document.createElement('div');
   probe.style.display = 'none';
   document.body.appendChild(probe);
-  const resolve = (token: string) => {
+  const channels = (token: string) => {
     probe.style.color = `var(${token})`;
-    return getComputedStyle(probe).color;
+    return getComputedStyle(probe).color.match(/[\d.]+/g) || [];
   };
   const rules = [];
   for (const [token, remarkVar] of TRIPLET_VARS) {
-    const m = resolve(token).match(/\d+/g);
-    if (m) rules.push(`${remarkVar}:${m.slice(0, 3).join(',')}`);
+    const c = channels(token);
+    if (c.length) rules.push(`${remarkVar}:${c.slice(0, 3).join(',')}`);
   }
-  for (const [token, remarkVar] of COLOR_VARS) {
-    rules.push(`${remarkVar}:${resolve(token)}`);
+  for (const [token, remarkVar] of LINE_VARS) {
+    const c = channels(token);
+    if (c.length) rules.push(`${remarkVar}:${c.join(',')}`);
   }
   probe.remove();
-  // `:root .dark` too, so the overrides beat remark42's own dark-mode block.
-  return `:root, :root .dark{${rules.join(';')}}`;
+  return `:root, :root.dark{${rules.join(';')}}`;
 }
 
 function syncColors(root: HTMLElement) {

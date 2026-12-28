@@ -64,6 +64,7 @@ fi
     -e SECRET="$REMARK_SECRET" \
     -e SITE=remark \
     -e AUTH_ANON="${AUTH_ANON:-true}" \
+    -e PREMODERATION="${PREMODERATION:-none}" \
     -e ADMIN_PASSWD="$ADMIN_PASSWD" \
     -e ADMIN_SHARED_ID="$(sqlite3 "$PROJECT_ROOT/data/point.db" "SELECT 'point_' || id FROM users;" 2>/dev/null | tr '\n' ',' | sed 's/,$//')" \
     -e AUTH_CUSTOM_NAME="point" \
