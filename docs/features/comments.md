@@ -44,6 +44,12 @@ as the `comments` enhancer plugin (slot `post-comments`, routes `/comments`,
   `auth_providers` in the proxied `/comments/api/v1/config`, which is what the widget
   builds its login buttons from. The engine's own provider check reads its registry, not
   this response, so hiding the button leaves auth intact.
+- **Links are not held for approval**: remark42 v1.19.0 holds each comment with a link
+  until an admin approves it. Point's moderation page has no approve action, so the
+  supervisor sets `PREMODERATION=none`. Set `PREMODERATION` in the environment to change it.
+- **The remark42 version is a literal tag** in `build/Dockerfile`, so that Dependabot can
+  bump it. On each bump, compare the CSS variable names with the theme sync in
+  `frontend/src/plugins/comments/index.ts`.
 - Plugin-gated like everything else: disabling `comments` 404s the routes and removes
   the widget from the manifest.
 

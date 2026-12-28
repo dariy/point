@@ -43,3 +43,15 @@ func TestSMTPEnvFallback(t *testing.T) {
 		t.Errorf("SMTP_FROM should win over username, got %v", got)
 	}
 }
+
+func TestPremoderationEnv(t *testing.T) {
+	for set, want := range map[string]string{
+		"":      "PREMODERATION=none",
+		"links": "PREMODERATION=links",
+	} {
+		got := premoderationEnv(func(string) string { return set })
+		if got != want {
+			t.Errorf("PREMODERATION=%q: got %q, want %q", set, got, want)
+		}
+	}
+}

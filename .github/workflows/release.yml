@@ -131,6 +131,9 @@ jobs:
           build-args: |
             BUILD_VERSION=${{ inputs.tag || github.ref_name }}
             IS_SLIM=${{ matrix.flavor == 'slim' && 'true' || 'false' }}
+          # `apk upgrade` has the same text in every release, so a cache hit
+          # would ship the packages of an earlier one.
+          no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
