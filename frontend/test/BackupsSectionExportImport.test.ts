@@ -72,6 +72,19 @@ function installFakeXHR(script: XHRScript) {
 }
 
 const tick = () => new Promise(r => setTimeout(r, 0));
+
+/**
+ * Wait until `cond` is true. The password paths hash with crypto.subtle, which
+ * resolves on the thread pool, not in a fixed count of event-loop turns.
+ */
+async function until(cond: () => boolean, what: string, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise(r => setTimeout(r, 5));
+  }
+}
+
 const archive = () => new File(["x"], "point-export.tar.gz", { type: "application/gzip" });
 
 /** Fill the open password prompt and confirm it. */
@@ -335,8 +348,7 @@ describe("BackupsSection export and import flows", () => {
       must(root.querySelector<HTMLElement>(".download-export-btn")).click();
       assert.ok(document.body.textContent?.includes('Confirm your password to download "point-export_2026-11-26T00:00:00Z.tar.gz"'));
       confirmPrompt("secret");
-      await tick();
-      await tick();
+      await until(() => clicked.length > 0, "the download link click");
     } finally { proto.click = prevClick; }
     assert.deepEqual(seen, ["POST /api/system/export/point-export_2026-11-26T00%3A00%3A00Z.tar.gz/authorize-download"]);
     assert.deepEqual(clicked, [
@@ -351,8 +363,7 @@ describe("BackupsSection export and import flows", () => {
     loaded({ running: false, last: lastExport("2026-11-26T00:00:00Z") }, null);
     must(root.querySelector<HTMLElement>(".download-export-btn")).click();
     confirmPrompt("wrong");
-    await tick();
-    await tick();
+    await until(() => getToast() !== null, "the error toast");
     assert.equal(toastMessage(), "the password is not correct");
     assert.equal(toastType(), "error");
   });
@@ -383,9 +394,9 @@ describe("BackupsSection export and import flows", () => {
       status = { running: true, empty: false, last: null, progress: { phase: "check", total: zero, done: zero } };
       confirmPrompt("secret");
       // The prompt hashes the password, then the upload starts.
-      for (let i = 0; i < 5 && !sent.body; i++) await tick();
+      await until(() => !!sent.body, "the upload");
       assert.ok(root.innerHTML.includes("Uploading archive… 0%") || pcts.length > 0, "the upload shows its progress");
-      for (let i = 0; i < 5 && !s._importPollTimer; i++) await tick();
+      await until(() => !!s._importPollTimer, "the import poll");
       assert.deepEqual(pcts, [0, 50, 100]);
       assert.equal(String(sent.headers["X-Confirm-Password"]).length, 64);
       assert.equal(toastMessage(), "Import started…");
@@ -441,7 +452,8 @@ describe("BackupsSection export and import flows", () => {
         const s = loaded(null, status);
         s._handleImport(archive());
         confirmPrompt("secret");
-        for (let i = 0; i < 10 && seen.length === 0; i++) await tick();
+        await until(() => seen.length > 0, "the import status read");
+        await tick();
         assert.equal(toastMessage(), detail);
         assert.equal(toastType(), "error");
         assert.equal(s._importAwaiting, false);
