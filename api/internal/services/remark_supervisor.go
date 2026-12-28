@@ -111,6 +111,8 @@ func (s *RemarkSupervisor) startLocked() {
 		env = append(env, "ADMIN_PASSWD="+pwd)
 	}
 
+	env = append(env, premoderationEnv(os.Getenv))
+
 	bgCtx := context.Background()
 
 	anon, _ := s.settings.GetSetting(bgCtx, "remark_auth_anon", "true")
@@ -157,20 +159,7 @@ func (s *RemarkSupervisor) startLocked() {
 
 		smtpHost, _ := s.settings.GetSetting(bgCtx, "remark_smtp_host", "")
 		if smtpHost != "" {
-			// Admin-UI SMTP settings (Settings → Comments).
-			smtpPort, _ := s.settings.GetSetting(bgCtx, "remark_smtp_port", "587")
-			smtpUser, _ := s.settings.GetSetting(bgCtx, "remark_smtp_username", "")
-			smtpPass, _ := s.settings.GetSecret(bgCtx, "remark_smtp_password")
-			smtpTLS, _ := s.settings.GetSetting(bgCtx, "remark_smtp_tls", "true")
-			emailFrom, _ := s.settings.GetSetting(bgCtx, "remark_email_from", "")
-			env = append(env,
-				"SMTP_HOST="+smtpHost,
-				"SMTP_PORT="+smtpPort,
-				"SMTP_USERNAME="+smtpUser,
-				"SMTP_PASSWORD="+smtpPass,
-				"SMTP_TLS="+smtpTLS,
-				"AUTH_EMAIL_FROM="+emailFrom,
-			)
+			env = append(env, s.smtpSettingsEnv(bgCtx, smtpHost)...)
 		} else if smtpEnv := smtpEnvFallback(os.Getenv); smtpEnv != nil {
 			// No admin-UI SMTP config: reuse the engine's SMTP_* .env vars
 			// (the ones password reset uses — Mailgun, Brevo, self-hosted,
@@ -247,6 +236,40 @@ func (s *RemarkSupervisor) startLocked() {
 			s.startLocked()
 		}
 	}()
+}
+
+// premoderationEnv keeps comments with links public as soon as they are posted.
+// remark42 holds them for approval by default since v1.19.0, and Point's
+// moderation page has no approve action, so a held comment would only be
+// visible to an owner who opens the post itself. An operator who wants the
+// upstream behaviour sets PREMODERATION in the environment.
+func premoderationEnv(getenv func(string) string) string {
+	if v := getenv("PREMODERATION"); v != "" {
+		return "PREMODERATION=" + v
+	}
+	return "PREMODERATION=none"
+}
+
+// smtpSettingsEnv builds remark42 SMTP env entries from the admin-UI settings
+// (Settings → Comments).
+func (s *RemarkSupervisor) smtpSettingsEnv(ctx context.Context, host string) []string {
+	port, _ := s.settings.GetSetting(ctx, "remark_smtp_port", "587")
+	user, _ := s.settings.GetSetting(ctx, "remark_smtp_username", "")
+	pass, _ := s.settings.GetSecret(ctx, "remark_smtp_password")
+	useTLS, _ := s.settings.GetSetting(ctx, "remark_smtp_tls", "true")
+	from, _ := s.settings.GetSetting(ctx, "remark_email_from", "")
+	if from == "" {
+		// remark42 offers no email login without a sender address.
+		from = user
+	}
+	return []string{
+		"SMTP_HOST=" + host,
+		"SMTP_PORT=" + port,
+		"SMTP_USERNAME=" + user,
+		"SMTP_PASSWORD=" + pass,
+		"SMTP_TLS=" + useTLS,
+		"AUTH_EMAIL_FROM=" + from,
+	}
 }
 
 // smtpEnvFallback builds remark42 SMTP env entries from the engine's own

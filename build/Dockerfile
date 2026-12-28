@@ -1,11 +1,12 @@
-ARG REMARK42_VERSION=v1.16.4
 ARG IS_SLIM=false
 
 # The two stages are named after the IS_SLIM value that selects them, so the
 # alias below can interpolate the build arg directly.
 
-# The real remark42 image (used when IS_SLIM=false — the full flavour)
-FROM ghcr.io/umputun/remark42:${REMARK42_VERSION} AS remark42-false
+# The real remark42 image (used when IS_SLIM=false — the full flavour). The tag
+# is a literal, not a build arg: Dependabot does not bump a tag that comes from
+# an ARG, and the bundled binary then keeps every CVE fixed upstream since.
+FROM ghcr.io/umputun/remark42:v1.19.0 AS remark42-false
 
 # An empty dummy image (used when IS_SLIM=true)
 FROM docker.io/library/alpine:3.24 AS remark42-true
@@ -77,11 +78,16 @@ RUN BUILD_DEBUG_FRONTEND=0 sh ./scripts/build-js.sh
 # Bundle CSS modules into main.css (public) and light.css (admin)
 RUN sh ./scripts/build-css.sh
 
-# Runtime stage
-FROM docker.io/library/alpine:3.24
+# Runtime stage. release.yml names it in no-cache-filters, so that a release
+# never takes the package layers below from an old build cache.
+FROM docker.io/library/alpine:3.24 AS runtime
 
 WORKDIR /app
 ARG IS_SLIM=false
+
+# The base image tag trails the Alpine repository: take the security fixes that
+# are published but not yet in the image (busybox, openssl, zlib).
+RUN apk upgrade --no-cache
 
 # The full flavour ships ffmpeg for the server video path (transcode, posters).
 # The slim flavour leaves it out and serves video originals as uploaded.
