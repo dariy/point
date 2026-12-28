@@ -78,7 +78,7 @@ API keys, offline data, sync queue, version check). Plugins whose configuration 
 whole page instead deep-link via `SETTINGS_PAGE_PATHS`.
 
 `version-check` is the pattern for a *verifiable* service plugin: the section shows
-the running version, the newest upstream tag and when that answer was obtained, and
+the running version, the newest upstream release and when that answer was obtained, and
 its **Check now** button posts to `/api/system/version/check`, which bypasses the 24h
 cache and reports `fetched` plus the upstream `error` verbatim. Without it, a
 plugin whose only visible output is an absent banner cannot be told apart from a

@@ -4,42 +4,41 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"point-api/internal/services"
 )
 
-func TestPickLatestSemverTag(t *testing.T) {
-	tags := func(names ...string) []githubTag {
-		out := make([]githubTag, 0, len(names))
-		for _, n := range names {
-			out = append(out, githubTag{Name: n})
-		}
-		return out
-	}
-
+func TestFetchLatestRelease(t *testing.T) {
 	cases := []struct {
-		name string
-		in   []githubTag
-		want string
+		name    string
+		status  int
+		body    string
+		want    string
+		wantErr bool
 	}{
-		{"empty", nil, ""},
-		{"single", tags("v0.1.42"), "v0.1.42"},
-		// GitHub orders tags by commit date, so a tag cut later on an older
-		// branch lands at index 0 while not being the latest version.
-		{"out of order", tags("v0.1.30", "v0.1.42", "v0.1.41"), "v0.1.42"},
-		// Double-digit patches must not be compared as strings.
-		{"numeric compare", tags("v0.1.9", "v0.1.10"), "v0.1.10"},
-		// The repo carries a legacy two-part "v0.1" tag that must be ignored.
-		{"skips unparseable", tags("v0.1", "nightly", "v0.1.2"), "v0.1.2"},
-		{"no parseable tags", tags("v0.1", "nightly"), ""},
+		{"published release", http.StatusOK, `{"tag_name":"v0.1.42"}`, "v0.1.42", false},
+		{"no releases", http.StatusNotFound, `{"message":"Not Found"}`, "", true},
+		{"rate limited", http.StatusForbidden, `{}`, "", true},
+		{"unparseable tag", http.StatusOK, `{"tag_name":"nightly"}`, "", true},
+		{"missing tag", http.StatusOK, `{}`, "", true},
+		{"malformed body", http.StatusOK, `<html>`, "", true},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := pickLatestSemverTag(tc.in); got != tc.want {
-				t.Errorf("pickLatestSemverTag() = %q, want %q", got, tc.want)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			got, err := fetchLatestRelease(srv.URL)
+			if got != tc.want || (err != nil) != tc.wantErr {
+				t.Errorf("fetchLatestRelease() = %q, %v; want %q, error %v", got, err, tc.want, tc.wantErr)
 			}
 		})
 	}

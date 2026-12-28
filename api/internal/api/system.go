@@ -445,20 +445,20 @@ func withSlimSuffix(v string) string {
 
 // fetchLatestTag is the upstream lookup used by versionStatus, indirected
 // through a var so tests can exercise the caching/error paths without network.
-var fetchLatestTag = fetchLatestGitHubTag
-
-// githubTag is the single field of the GitHub tags API this needs.
-type githubTag struct {
-	Name string `json:"name"`
+var fetchLatestTag = func() (string, error) {
+	return fetchLatestRelease(latestReleaseURL)
 }
 
-// fetchLatestGitHubTag returns the highest semver tag of the upstream repo.
+const latestReleaseURL = "https://api.github.com/repos/dariy/point/releases/latest"
+
+// fetchLatestRelease returns the tag of the newest published GitHub Release.
 //
-// Tags rather than releases: the project ships git tags but creates no GitHub
-// Release objects, so /releases/latest answers 404 and is unusable here.
-func fetchLatestGitHubTag() (string, error) {
+// Releases rather than tags: a release is published only after its images and
+// tarballs exist, whereas a bare tag may belong to a build that failed, and
+// advertising that one sends the admin to an update that cannot be installed.
+func fetchLatestRelease(url string) (string, error) {
 	client := &http.Client{Timeout: 3 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, "https://api.github.com/repos/dariy/point/tags", nil)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
@@ -474,34 +474,16 @@ func fetchLatestGitHubTag() (string, error) {
 		return "", fmt.Errorf("GitHub API returned %d", resp.StatusCode)
 	}
 
-	var payload []githubTag
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	var release struct {
+		TagName string `json:"tag_name"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
 		return "", err
 	}
-	latest := pickLatestSemverTag(payload)
-	if latest == "" {
-		return "", fmt.Errorf("no semver tags found")
+	if _, _, _, ok := parseSemver(release.TagName); !ok {
+		return "", fmt.Errorf("latest release has no semver tag: %q", release.TagName)
 	}
-	return latest, nil
-}
-
-// pickLatestSemverTag returns the greatest semver tag in the list, ignoring
-// names that don't parse (the repo carries a legacy "v0.1" among them).
-//
-// The list is scanned rather than indexed at [0]: the GitHub API documents no
-// ordering guarantee for tags, and the order it does return is by commit date,
-// which a tag cut on an older branch would put ahead of the real latest.
-func pickLatestSemverTag(tags []githubTag) string {
-	latest := ""
-	for _, t := range tags {
-		if _, _, _, ok := parseSemver(t.Name); !ok {
-			continue
-		}
-		if latest == "" || semverGreaterThan(t.Name, latest) {
-			latest = t.Name
-		}
-	}
-	return latest
+	return release.TagName, nil
 }
 
 // parseSemver splits "v1.2.3" / "1.2.3-slim" into its numeric components.

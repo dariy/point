@@ -2,12 +2,12 @@
  * VersionCheckSection — the settings block for the `version-check` plugin.
  *
  * The plugin's whole job happens invisibly: once a day it asks GitHub for the
- * newest tag and, if it is ahead of the running build, the dashboard grows an
+ * newest release and, if it is ahead of the running build, the dashboard grows an
  * update banner. When no banner appears there is nothing to distinguish "you're
  * up to date" from "the check never ran" or "GitHub refused us", which is what
  * this block exists to answer.
  *
- * It shows the running version, the newest upstream tag, and when that answer
+ * It shows the running version, the newest upstream release, and when that answer
  * was last obtained; "Check now" (POST /api/system/version/check) bypasses the
  * 24h cache so the admin can watch a real round-trip happen — and read the
  * error verbatim when it fails.
@@ -69,7 +69,7 @@ export class VersionCheckSection extends Component {
         }
       </div>
       <p class="version-check-hint">
-        Checks <code>github.com/dariy/point</code> tags at most once a day, and shows a
+        Checks <code>github.com/dariy/point</code> releases at most once a day, and shows a
         banner on the dashboard when a newer release exists. “Check now” skips that
         cache and calls out immediately.
       </p>`;

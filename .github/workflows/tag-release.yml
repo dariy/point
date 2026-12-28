@@ -5,20 +5,28 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# The tag is pushed at the end of the release, so two overlapping runs would
+# both pick the same next version.
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
 jobs:
-  tag:
+  # Only picks the version. release.yml pushes the tag, once everything it
+  # names has been tested, scanned and built, so a failed release leaves no tag.
+  version:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     outputs:
-      new_tag: ${{ steps.create_tag.outputs.tag }}
+      new_tag: ${{ steps.next_version.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Read version and create tag
-        id: create_tag
+      - name: Pick the next version
+        id: next_version
         run: |
           # Fetch all tags to find the latest
           git fetch --tags --force
@@ -51,23 +59,12 @@ jobs:
           NEW_TAG="v${MAJOR}.${MINOR}.${NEW_PATCH}"
           echo "New tag will be: $NEW_TAG"
           echo "tag=$NEW_TAG" >> $GITHUB_OUTPUT
-          
-          # Final safety check: ensure the tag doesn't exist on remote
-          if git ls-remote --tags origin "$NEW_TAG" | grep -q "$NEW_TAG"; then
-             echo "Tag $NEW_TAG already exists on remote, skipping."
-             exit 0
-          fi
-          
-          # Create and push the tag
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag "$NEW_TAG"
-          git push origin "$NEW_TAG"
 
   release:
-    needs: tag
-    if: needs.tag.outputs.new_tag != ''
+    needs: version
+    if: needs.version.outputs.new_tag != ''
     uses: ./.github/workflows/release.yml
     with:
-      tag: ${{ needs.tag.outputs.new_tag }}
+      tag: ${{ needs.version.outputs.new_tag }}
+      create_tag: true
     secrets: inherit
