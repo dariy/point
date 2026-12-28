@@ -7,10 +7,10 @@
 # previously carried an aspirational 80% in .coverage-thresholds.json against a
 # 40% patch target here, with neither enforcing anything.
 #
-# Measured when set (2026-07-30): Go 74.7%, JS 44.57%. Ratchet only.
+# Measured when set: Go 74.7% (2026-07-30), JS 93.40% (2026-12-12). Ratchet only.
 #
 # Note the JS number covers only files a test actually imports — V8 does not
-# instrument unimported modules, so 58 of 122 src files are absent from it
+# instrument unimported modules, so 28 of 187 src files are absent from it
 # entirely. js-coverage-report.ts ratchets that count separately; codecov
 # cannot see it.
 coverage:
@@ -22,7 +22,7 @@ coverage:
         flags:
           - unittests
       frontend:
-        target: 65%
+        target: 85%
         threshold: 2%
         flags:
           - frontend
@@ -33,7 +33,7 @@ coverage:
         flags:
           - unittests
       frontend:
-        target: 65%
+        target: 85%
         threshold: 2%
         flags:
           - frontend

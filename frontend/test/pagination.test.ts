@@ -55,6 +55,20 @@ describe('Pagination', () => {
     assert.ok(!/page-prev"[^>]*disabled/.test(atPageOne), 'the queue is still reachable');
   });
 
+  /**
+   * A compact paginator also renders a short "page/pages" count. The narrow
+   * atlas footer line shows it in place of the page numbers (← 1/57 →), so
+   * the sliders button and the theme toggle stay in sight on a phone
+   * (p-guest-ux-rz5ad.9).
+   */
+  test('a compact paginator has a page/pages count, a full one does not', () => {
+    const compact = html({ page: 1, pages: 57, total: 570, compact: true });
+    assert.match(compact, /<span class="page-count" aria-label="Page 1 of 57">1\/57<\/span>/);
+    assert.match(compact, /page-prev/);
+    assert.match(compact, /page-next/);
+    assert.ok(!html({ page: 1, pages: 57, total: 570 }).includes('page-count'));
+  });
+
   test('queue pages are marked so they read as unpublished', () => {
     const out = html({ page: 1, pages: 2, minPage: -1, total: 20 });
     for (const p of [-1, 0]) {

@@ -1514,7 +1514,8 @@ follow from that:
 - **Class fields**: a class declares every `this.<prop>` it assigns as a typed
   field.
 - **Globals live in `frontend/types/globals.d.ts`** — `__DEBUG__`, the payloads
-  the server injects (`window.__MEDIA__`, `window.__PLUGINS__`), and the browser
+  the server injects (`window.__MEDIA__`, `window.__PLUGINS__`,
+  `window.__SETTINGS__`, `window.__SESSION__`), and the browser
   APIs missing from TypeScript's DOM lib (Trusted Types). Declare a genuine
   global there rather than casting at each call site.
 - **The untyped boundaries are generic, not `any`.** `api.get()` /

@@ -5,7 +5,8 @@
 
 import { Component } from '../../components/Component.ts';
 import { SiteCrumb } from '../../components/public/SiteCrumb.ts';
-import { getSettings, getTheme, getUser, setTheme } from '../../store.ts';
+import { getSettings, getUser } from '../../store.ts';
+import { toggleTheme } from '../../utils/theme.ts';
 import { pluginHost } from '../../core/pluginHost.ts';
 import { html, setHTML, navigate, raw, sharePost } from '../../utils/helpers.ts';
 import { listPosts } from '../../api/posts.ts';
@@ -327,8 +328,7 @@ export class PublicHeader extends Component<PublicHeaderProps> {
 
     // Theme toggle in the burger menu (the primary toggle now lives in the footer)
     this.$('#burger-theme-toggle')?.addEventListener('click', () => {
-      const current = getTheme() || 'auto';
-      setTheme(current === 'dark' ? 'light' : 'dark');
+      toggleTheme();
     });
 
     // Header search (expandable)

@@ -20,7 +20,8 @@ export interface PaginationProps {
   total?: number;
   /**
    * Show the item count as a tooltip instead of a label (for tight housings
-   * like the footer's centre slot).
+   * like the footer's centre slot), and add a hidden "page/pages" count that
+   * CSS can show in place of the page numbers.
    */
   compact?: boolean;
   /** Called with the page navigated to. */
@@ -57,11 +58,19 @@ export class Pagination extends Component<PaginationProps> {
       ? ''
       : html`<span class="page-info" aria-live="polite">${total} items</span>`;
     const title = compact ? html` title="${total} items"` : '';
+    // Compact housings also get a short "page/pages" count. CSS hides it by
+    // default (common/pagination.css); the narrow atlas footer line shows it
+    // in place of the page numbers, so the line keeps its buttons in sight
+    // (css/public/footer.css).
+    const count = compact
+      ? html`<span class="page-count" aria-label="Page ${page} of ${pages}">${page}/${pages}</span>`
+      : '';
 
     return html`
       <nav class="pagination"${title} aria-label="Page navigation">
         <button class="page-btn page-prev" data-action="page" data-page="${page - 1}" type="button"${prevDisabled} aria-label="Previous page">&#8592;</button>
         <span class="page-numbers">${buttons}</span>
+        ${count}
         <button class="page-btn page-next" data-action="page" data-page="${page + 1}" type="button"${nextDisabled} aria-label="Next page">&#8594;</button>
         ${info}
       </nav>`;

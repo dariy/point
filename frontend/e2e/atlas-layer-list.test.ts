@@ -81,24 +81,36 @@ describe('Atlas layer list', () => {
     await page.waitForFunction((f) => document.querySelector('#grid-mount .post-card-title')?.textContent?.trim() !== f, first);
   });
 
-  it('the narrow footer line hides the copyright and folds the actions into the burger', async () => {
+  it('the narrow footer line hides the copyright, shows 1/N and folds the drawer into the burger', async () => {
     await page.goto(BASE + '/?view=split');
     await page.locator('#footer-mount .footer-pagination .pagination').waitFor();
     assert.equal(await page.locator('.footer-copyright').isVisible(), false, 'copyright hidden at 390px');
+    // The compact paginator: "← 1/N →", no page numbers (p-guest-ux-rz5ad.9).
+    assert.equal(await page.locator('.footer-pagination .page-numbers').isVisible(), false, 'page numbers hidden');
+    assert.match((await page.locator('.footer-pagination .page-count').textContent()) ?? '', /^1\/\d+$/);
+    // The theme toggle and the burger stay in the line, fully in the viewport.
     const theme = page.locator('#footer-mount #theme-toggle');
     const burger = page.locator('#footer-slider-btn');
-    assert.equal(await theme.isVisible(), false, 'theme toggle folded');
+    for (const [name, el] of [['theme toggle', theme], ['burger', burger]] as const) {
+      assert.ok(await el.isVisible(), `${name} in the line`);
+      const box = (await el.boundingBox())!;
+      assert.ok(box.x >= 0 && box.x + box.width <= 390, `${name} is not cut`);
+    }
+    // The burger opens the drawer as a popover above it.
+    const drawer = page.locator('#footer-mount .footer-sliding-actions');
+    assert.equal(await drawer.isVisible(), false, 'drawer folded');
     await burger.click();
-    await theme.waitFor({ state: 'visible' });
-    const t = (await theme.boundingBox())!;
+    await drawer.waitFor({ state: 'visible' });
+    const d = (await drawer.boundingBox())!;
     const b = (await burger.boundingBox())!;
-    assert.ok(t.y + t.height <= b.y, 'the popover is above the burger');
+    assert.ok(d.y + d.height <= b.y, 'the popover is above the burger');
+    assert.ok(await theme.isVisible(), 'the theme toggle stays in the line with the popover open');
     await page.keyboard.press('Escape');
-    await theme.waitFor({ state: 'hidden' });
+    await drawer.waitFor({ state: 'hidden' });
     await burger.click();
-    await theme.waitFor({ state: 'visible' });
+    await drawer.waitFor({ state: 'visible' });
     await page.mouse.click(5, 300);
-    await theme.waitFor({ state: 'hidden' });
+    await drawer.waitFor({ state: 'hidden' });
   });
 
   it('map hides the footer paginator', async () => {

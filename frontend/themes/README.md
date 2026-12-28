@@ -14,6 +14,8 @@ A theme is a single `<name>.css` file:
 - An optional `[data-theme="dark"] { ... }` block overriding those properties for
   dark mode. Its mere presence marks the theme as dark-mode-capable
   (`ThemeService.HasDarkMode`, cached until restart).
+  Do not write a `[data-theme="auto"]` copy: the server adds it under
+  `@media (prefers-color-scheme: dark)` when it writes theme.css.
 - Three metadata comments read by `ThemeService` to populate the theme picker:
   - `/* theme-title: "..." */`
   - `/* description: "..." */`

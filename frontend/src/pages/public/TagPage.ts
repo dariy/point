@@ -41,6 +41,7 @@ import { GridPager } from "../../core/gridPager.ts";
 import { releaseAtlasExpand } from "../../plugins/tags-atlas/atlasOcean.ts";
 import { clearAtlasOpen } from "../../utils/atlasReturn.ts";
 import { ViewContext } from "../../utils/viewContext.ts";
+import { notFoundBlock } from "../../components/public/NotFound.ts";
 import { setPageTitle } from "../../utils/documentTitle.ts";
 import { enterImmersive, exitImmersive, decodeImmersiveHash } from "../../utils/immersiveNav.ts";
 import {
@@ -193,11 +194,11 @@ export default class TagPage extends Component<PageProps> {
     } catch (e) {
       if (seq !== this._loadSeq) return;
       const err = e as { status?: number; message?: string };
-      const msg =
-        err.status === 404 ? "Not found." : err.message || "Failed to load.";
+      const notFound = err.status === 404;
+      const msg = notFound ? "Not found." : err.message || "Failed to load.";
       // A map held over the page by a widget tap must not cover the error.
       releaseAtlasExpand();
-      this.setState({ loading: false, data: null, post: null, error: msg });
+      this.setState({ loading: false, data: null, post: null, error: msg, notFound });
       return;
     }
     if (this._unmounted || seq !== this._loadSeq) return;
@@ -327,6 +328,17 @@ export default class TagPage extends Component<PageProps> {
         </div>`;
     }
 
+    if (error && this.state.notFound) {
+      return html`
+        <div class="site-wrapper">
+          <div id="header-mount"></div>
+          <main class="site-main">
+            <div id="not-found-mount"></div>
+          </main>
+          <div id="footer-mount"></div>
+        </div>`;
+    }
+
     if (error) {
       return html`
         <div class="site-wrapper">
@@ -364,6 +376,9 @@ export default class TagPage extends Component<PageProps> {
       </div>`;
   }
   afterRender() {
+    // The not-found block is built with DOM methods: put it in its mount.
+    const notFoundMount = this.$("#not-found-mount");
+    if (notFoundMount) notFoundMount.replaceWith(notFoundBlock(this.state.error));
     // Reset the footer paginator's feed; _mountPostContent republishes it when
     // the grid view has pages, so the post/loading/error views show none.
     setPagination(null);
@@ -732,7 +747,7 @@ export default class TagPage extends Component<PageProps> {
 
     if (!slug) {
       releaseAtlasExpand();
-      this.setState({ loading: false, error: "Invalid tag URL." });
+      this.setState({ loading: false, error: "Invalid tag URL.", notFound: false });
       return;
     }
 
@@ -776,11 +791,11 @@ export default class TagPage extends Component<PageProps> {
     } catch (e) {
       if (seq !== this._loadSeq) return;
       const err = e as { status?: number; message?: string };
-      const msg =
-        err.status === 404 ? "Not found." : err.message || "Failed to load.";
+      const notFound = err.status === 404;
+      const msg = notFound ? "Not found." : err.message || "Failed to load.";
       // A map held over the page by a widget tap must not cover the error.
       releaseAtlasExpand();
-      this.setState({ loading: false, data: null, post: null, error: msg });
+      this.setState({ loading: false, data: null, post: null, error: msg, notFound });
     }
   }
 }

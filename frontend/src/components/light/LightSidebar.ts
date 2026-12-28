@@ -3,7 +3,8 @@
  */
 
 import { Component } from '../Component.ts';
-import { getAppVersion, getTheme, onAppVersion, onPluginToggled, setTheme } from '../../store.ts';
+import { getAppVersion, onAppVersion, onPluginToggled } from '../../store.ts';
+import { toggleTheme } from '../../utils/theme.ts';
 import { html, raw } from '../../utils/helpers.ts';
 import { DEBUG } from '../../utils/debug.ts';
 import { pluginHost } from '../../core/pluginHost.ts';
@@ -160,9 +161,7 @@ export class LightSidebar extends Component<LightSidebarProps> {
     }
 
     this.$('#sidebar-theme-toggle')?.addEventListener('click', () => {
-      const current = getTheme() || 'auto';
-      const next = current === 'dark' ? 'light' : 'dark';
-      setTheme(next);
+      toggleTheme();
     });
 
     this.$('#sidebar-collapse-btn')?.addEventListener('click', () => {

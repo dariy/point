@@ -1,7 +1,7 @@
 #!/bin/bash
 # Manual end-to-end test for the `version-check` plugin.
 #
-# The plugin compares the running build against the newest upstream git tag, so
+# The plugin compares the running build against the newest published GitHub Release, so
 # on a dev build there is nothing to compare (a "dev-…" version is not semver)
 # and the update paths never render. This runs the normal dev server but reports
 # an OLD release version, making upstream always look newer.

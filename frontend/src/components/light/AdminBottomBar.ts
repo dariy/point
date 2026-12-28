@@ -5,7 +5,8 @@ import {
   SUN_SVG, MOON_SVG, EXTERNAL_LINK_SVG, LOGOUT_SVG, X_SVG, COMMENTS_SVG
 } from '../../utils/icons.ts';
 import { html, raw } from '../../utils/helpers.ts';
-import { getTheme, onPluginToggled, setTheme } from '../../store.ts';
+import { onPluginToggled } from '../../store.ts';
+import { toggleTheme } from '../../utils/theme.ts';
 import { pluginHost } from '../../core/pluginHost.ts';
 import { acquireScrollLock, releaseScrollLock } from '../../utils/scrollLock.ts';
 
@@ -118,9 +119,7 @@ export class AdminBottomBar extends Component<AdminBottomBarProps> {
     });
 
     this.$('#sheet-theme-toggle')?.addEventListener('click', () => {
-      const current = getTheme() || 'auto';
-      const next = current === 'dark' ? 'light' : 'dark';
-      setTheme(next);
+      toggleTheme();
     });
 
     this.$('#sheet-logout')?.addEventListener('click', () => {

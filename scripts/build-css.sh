@@ -30,7 +30,9 @@ fi
 bundle() {
   out="$1"
   shift
-  cat "$@" | "$ESBUILD" --loader=css --minify > "$out"
+  # css-auto-dark.ts copies each [data-theme="dark"] rule for
+  # [data-theme="auto"] on a dark OS, so `auto` follows the OS color scheme.
+  cat "$@" | node "$SCRIPT_DIR/css-auto-dark.ts" | "$ESBUILD" --loader=css --minify > "$out"
   echo "Built $(basename "$out") ($(wc -c < "$out") bytes, minified)"
 }
 

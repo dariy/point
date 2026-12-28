@@ -842,6 +842,8 @@ export class MediaViewer extends Component<MediaViewerProps> {
     const img = (this.$('.carousel-slide.active') || this.$('.immersive-visuals'))?.querySelector('img, video') as HTMLImageElement | HTMLVideoElement | null | undefined;
     if (!img) return 2;
     const rect = img.getBoundingClientRect();
+    // No layout box yet (not loaded, or hidden): the ratios below would be NaN.
+    if (!rect.width || !rect.height) return 2;
     const nw = ('naturalWidth' in img ? img.naturalWidth : img.videoWidth) || rect.width * 2;
     return Math.max(this._stageWidth() / rect.width, window.innerHeight / rect.height, nw / rect.width, 2);
   }

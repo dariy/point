@@ -93,7 +93,7 @@ the list below before trusting an older reference to `main.go`.
 | `csp.go` | `buildContentSecurityPolicy` and its helpers (`sanitizeCSPSources`, `inlineScriptHashes`), plus the `trustedTypesCSP` tail. |
 | `routes.go` | Route registration only. One `register*Routes` per domain; **registration order is load-bearing** (the `/*` SPA fallback must come last, the dated media path after `/api`). |
 | `cache.go` | Request-time HTTP cache policy for HTML and API responses. |
-| `assets.go` | The JS directory choice, the CSS content-hash manifest, and the shell markup — including `bootstrapScript`, the one inline `<script>` every document carries (`window.__PLUGINS__`, `window.__MEDIA__`). One body means one CSP hash. |
+| `assets.go` | The JS directory choice, the CSS content-hash manifest, and the shell markup — including `bootstrapScript`, the one inline `<script>` every document carries (`window.__PLUGINS__`, `window.__MEDIA__`, `window.__SETTINGS__`, `window.__SESSION__`). One body means one CSP hash. With the last two, `app.ts::bootstrap` does not fetch the public settings, and a guest does not call `/api/auth/me`. |
 | `media.go` | Serving media bytes at `/YYYY/MM/filename`: visibility enforcement, which rung of the thumbnail ladder `?s=` selects, and the `Cache-Control` each outcome earns. |
 
 ## Where the optional parts attach

@@ -1,0 +1,114 @@
+/**
+ * The module-level ocean (`attachAtlasOcean` and the other exports) with the
+ * app's own deps (`defaultDeps`): the container on `body`, the state observer,
+ * the box observer and the teardown. Leaflet is a fake on `window.L`; the
+ * places fetch fails, so the map stays a plain map.
+ */
+
+import { test, describe, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupDOM, HarnessResizeObserver } from './helpers/dom.ts';
+import {
+  ATLAS_MAP_CLASS, ATLAS_WINDOW_HINT_CLASS, attachAtlasOcean, atlasPresentation, destroyAtlasOcean, detachAtlasOcean,
+  releaseAtlasExpand,
+} from '../src/plugins/tags-atlas/atlasOcean.ts';
+import { setAtlasLayerState } from '../src/plugins/tags-atlas/atlasLayerState.ts';
+import { setRoute } from '../src/store.ts';
+
+/** The last item of `a`. */
+const last = <T>(a: readonly T[]): T | undefined => a[a.length - 1];
+
+let dom: ReturnType<typeof setupDOM>;
+let savedMO: PropertyDescriptor | undefined;
+let maps: Array<{ calls: string[] }>;
+
+function fakeL() {
+  const group = () => {
+    const g = { addTo: () => g, addLayer: () => g, removeLayer: () => g, clearLayers: () => g };
+    return g;
+  };
+  return {
+    map(container: HTMLElement) {
+      const calls: string[] = [];
+      const m = {
+        calls,
+        on() { return m; }, off() { return m; },
+        setView() { calls.push('setView'); return m; },
+        getCenter: () => ({ lat: 0, lng: 0 }), getZoom: () => 2, getContainer: () => container,
+        invalidateSize() { calls.push('invalidate'); },
+        setMaxBounds() {}, remove() { calls.push('remove'); },
+      };
+      maps.push(m);
+      return m;
+    },
+    tileLayer() { const t = { addTo: () => t, setUrl() {} }; return t; },
+    layerGroup: group,
+    DomEvent: { disableClickPropagation() {}, disableScrollPropagation() {}, stop() {} },
+  };
+}
+
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+describe('atlasOcean with the app deps', () => {
+  beforeEach(() => {
+    dom = setupDOM();
+    savedMO = Object.getOwnPropertyDescriptor(globalThis, 'MutationObserver');
+    Object.defineProperty(globalThis, 'MutationObserver', { configurable: true, value: (dom.window as any).MutationObserver });
+    maps = [];
+    (dom.window as unknown as { L: unknown }).L = fakeL();
+    globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
+    setRoute({ pathname: '/', params: {}, query: {} });
+  });
+  afterEach(() => {
+    destroyAtlasOcean();
+    if (savedMO) Object.defineProperty(globalThis, 'MutationObserver', savedMO);
+    else Reflect.deleteProperty(globalThis, 'MutationObserver');
+    dom.cleanup();
+  });
+
+  test('before the first attach the presentation is hidden', () => {
+    assert.equal(atlasPresentation(), 'hidden');
+    releaseAtlasExpand();
+    detachAtlasOcean('/posts/x');
+    assert.equal(document.querySelector(`.${ATLAS_MAP_CLASS}`), null);
+  });
+
+  test('attach puts the container on body and follows the layer state', async () => {
+    attachAtlasOcean();
+    const el = document.querySelector<HTMLElement>(`body > .${ATLAS_MAP_CLASS}`);
+    assert.ok(el);
+    assert.equal(el.getAttribute('aria-label'), 'Map of the posts in this list');
+    const hint = el.querySelector(`.${ATLAS_WINDOW_HINT_CLASS}`)!;
+    assert.equal(hint.getAttribute('aria-hidden'), 'true');
+    assert.ok(hint.querySelector('svg'));
+    assert.equal(atlasPresentation(), 'hidden');
+    // The state observer: mapList shows the map, and the map is built.
+    setAtlasLayerState('mapList');
+    await tick();
+    assert.equal(atlasPresentation(), 'mapList');
+    await settle();
+    assert.equal(maps.length, 1);
+    // The box observer is on the container.
+    assert.ok(HarnessResizeObserver.observers.some((o) => o.targets.includes(el)));
+    setAtlasLayerState('map');
+    await tick();
+    assert.equal(atlasPresentation(), 'full');
+    // A second attach keeps the same container.
+    attachAtlasOcean();
+    assert.equal(document.querySelectorAll(`.${ATLAS_MAP_CLASS}`).length, 1);
+    destroyAtlasOcean();
+    assert.equal(document.querySelector(`.${ATLAS_MAP_CLASS}`), null);
+    assert.equal(atlasPresentation(), 'hidden');
+    assert.equal(last(maps[0].calls), 'remove');
+  });
+
+  test('a move to a page with no list hides the map', async () => {
+    attachAtlasOcean();
+    setAtlasLayerState('mapList');
+    await tick();
+    assert.equal(atlasPresentation(), 'mapList');
+    detachAtlasOcean('/posts/a-post');
+    assert.equal(atlasPresentation(), 'hidden');
+  });
+});

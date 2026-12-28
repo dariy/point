@@ -1017,6 +1017,11 @@ body:has(.light-layout) {
 :root:not([data-theme="dark"]) .more-footer-btn .icon-moon,
 [data-theme="light"] .more-footer-btn .icon-moon { display: flex; }
 [data-theme="light"] .more-footer-btn .icon-sun { display: none; }
+/* auto on a dark OS shows dark: hide the moon. The sun comes from the
+   [data-theme="auto"] copy that scripts/css-auto-dark.ts makes. */
+@media (prefers-color-scheme: dark) {
+    :root[data-theme="auto"] .more-footer-btn .icon-moon { display: none; }
+}
 
 /* ===========================
    First-post flow (US-005)
