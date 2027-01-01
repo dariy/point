@@ -6,10 +6,10 @@ ARG IS_SLIM=false
 # The real remark42 image (used when IS_SLIM=false — the full flavour). The tag
 # is a literal, not a build arg: Dependabot does not bump a tag that comes from
 # an ARG, and the bundled binary then keeps every CVE fixed upstream since.
-FROM ghcr.io/umputun/remark42:v1.19.0 AS remark42-false
+FROM ghcr.io/umputun/remark42:v1.20.0 AS remark42-false
 
 # An empty dummy image (used when IS_SLIM=true)
-FROM docker.io/library/alpine:3.24 AS remark42-true
+FROM docker.io/library/alpine:3.25 AS remark42-true
 RUN mkdir -p /srv
 
 # Alias the chosen stage to "remark42" so the rest of the Dockerfile can just use it
@@ -80,7 +80,7 @@ RUN sh ./scripts/build-css.sh
 
 # Runtime stage. release.yml names it in no-cache-filters, so that a release
 # never takes the package layers below from an old build cache.
-FROM docker.io/library/alpine:3.24 AS runtime
+FROM docker.io/library/alpine:3.25 AS runtime
 
 WORKDIR /app
 ARG IS_SLIM=false
