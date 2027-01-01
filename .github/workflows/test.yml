@@ -38,7 +38,7 @@ jobs:
       # the local gate run the same commands and cannot drift. Under GitHub
       # Actions check.sh streams each step's output instead of only logging it.
       - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           # Pinned for reproducible CI; the action downloads the release binary
           # rather than compiling it. Keep in sync with local tooling —
